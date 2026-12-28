@@ -126,13 +126,14 @@ for name, lo, hi in funcs:
             if ra in RETREGS: s = "if (%s) return 0;" % cond
             else: s = "if (%s) return 10; /* %s $r%d unresolved */" % (cond, op, ra)
         elif op in ("stop", "stopd"): s = "return 11;"
+        elif op == "heqi": s = "return 12; /* unhandled op: heqi */"   # halt if equal: leave this ticket to the lifted program
         elif op in tab:
             d, h, args = tab[op]
             a = ", ".join(subst(x, i) for x in args)
             dest = R(rc) if d == "DSTC" else R(rt)
             s = "%s = %s(%s);" % (dest, h, a)
         else:
-            s = "return 12; /* unhandled op: %s */" % op; print("warning: unhandled op %s @%05X" % (op, pc))
+            raise SystemExit("unhandled op: %s @%05X" % (op, pc))
         for h in HOOKS: s = s.replace("goto L_%05X;" % h, "goto L_HK%04X;" % h)   # branches to a hooked loop head go through the hook
         out.append((pc, s))
     body.append((name, lo, hi, labels, out))

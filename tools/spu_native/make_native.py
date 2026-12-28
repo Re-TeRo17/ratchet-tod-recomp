@@ -140,4 +140,7 @@ if not a.out:
     else:
         shutil.copyfile(src[0], src[0] + '.orig')
         print(py('anim_cap_insert.py', src[0] + '.orig', src[0]).strip())
+    # these include the new files only when they exist: an earlier build does not know it has to compile them again
+    for n in ('anim_ref.c', 'spu_coll_sync.c'):
+        if os.path.exists(os.path.join(RT, n)): os.utime(os.path.join(RT, n))
 print('done: re-run CMake (tools\\build_win.bat)')

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A tiny Lua 5.0 virtual machine (stdlib only) to RUN the Anark UI scripts offline.
 
-Used by tools/menu/test_opt_handler.py to check, without starting the game, that a script compiled by
+Used by tools/menu/test_options_page.py to check, without starting the game, that a script compiled by
 lua50c.py behaves like the stock one (same calls, same values) and that the scrolling Options page works.
 Natives are plain Python callables: f(args:list) -> list of results. Numbers are Python floats.
 Only the instructions the page scripts use are implemented (all of Lua 5.0's, minus upvalue closures

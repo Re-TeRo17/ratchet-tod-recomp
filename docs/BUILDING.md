@@ -140,6 +140,10 @@ generated code, so they are not published either; without the step the exact pat
 debugging: `tools\patch_ppu_timeline.py` (TOD_TIMELINE hooks), `tools\patch_ppu_hints.py` (PPU pause
 hints), `tools\fntrace_patch.py` (function tracing).
 
+The port's rows in the game's own Options menu come from `tools\menu\lua\optHandler.lua`, original code written from
+[OPTIONS_PAGE_SPEC.md](OPTIONS_PAGE_SPEC.md). Its compiled form, `src\patches\menu_opt_handler.inc`, is in the repository; after
+changing the script run `python -I tools\menu\gen_menu_inc.py` and `python -I tools\menu\test_options_page.py`.
+
 ## 8. Run
 
 Install the game next to the built executable (`build\`), as the release does:

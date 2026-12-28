@@ -25,6 +25,7 @@ import menu_patch as M    # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(HERE))
 LUA = os.path.join(HERE, "lua", "optHandler.lua")
+SLOT = 9719   # room of optHandler in the game's archives (frontend and pause, EU disc); over SLOT - 6 the game keeps its stock menu
 DEFAULT_OUT = os.path.join(REPO, "src", "patches", "menu_opt_handler.inc")
 
 
@@ -34,6 +35,8 @@ def pieces():
     q = copy.deepcopy(proto)
     M.strip_debug(q)
     base = L.dump(q)
+    if len(base) > SLOT - 6:
+        raise SystemExit("optHandler.lua is %d bytes too big for its slot (%d of %d)" % (len(base) - SLOT + 6, len(base), SLOT - 6))
     q2 = copy.deepcopy(q)
     q2.k.append((4, b"\0"))                       # the smallest padding constant (6 bytes)
     full = L.dump(q2)

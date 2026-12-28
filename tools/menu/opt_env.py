@@ -83,6 +83,9 @@ class Env:
             name = a[1]
             if name == "optGroup":
                 grp = node("optGroup")
+                par = node("optionsMode")
+                par.h["Page_name2"] = node("Page_name2")
+                grp.h["parent"] = par
                 grp.h["getNumChildren"] = lambda a2: [float(nslots)]
                 grp.h["getChildByIndex"] = lambda a2: [self.rows[int(a2[1]) - 1]]
                 return [grp]
