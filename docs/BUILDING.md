@@ -114,7 +114,18 @@ The release also uses two **native fast paths** for the game's heaviest SPU jobs
 (`SPU_HLE_WID0`, on by default; `=0` turns it off) and the collision tickets (`SPU_COLL_SYNC`, on by default;
 `=0` turns it off). They need source files that are a mechanical translation of SPU functions of the game
 (`ps3recomp\runtime\spu\anim_gen_*.inc`, `spu_coll_l2_gen_*.inc`, `spu_coll_l2_img.inc`, `spu_coll_sync_regs.inc`) and
-small hooks inserted into the lifted jobs. All of that is game-derived, so it is not in the repository: without it
+small hooks inserted into the lifted jobs. All of that is game-derived, so it is not in the repository, but the scripts
+that make it are. They work on your own copy, from the output of `tools\lift_spu.ps1`; run this in an "x64 Native Tools"
+prompt with `clang-cl` on the PATH, before the build:
+
+```powershell
+.venv\Scripts\python -I tools\spu_native\make_native.py      # writes the .inc files and adds the animation hook (a few seconds)
+tools\build_win.bat                                          # re-run CMake: the native paths are picked up
+```
+
+`make_native.py` drives `spu_decode_dump.c` (decodes the SPU programs with the runtime's own decoder), `anim_gen.py`,
+`coll_gen.py`, `coll_leaf.py` (keeps SPU registers in host registers) and `anim_cap_insert.py` (the hook). If you also use
+`rz109_apply.py` on the animation job, run it after this step. Without these files
 CMake switches the collision path off by itself (message `TOD_COLL_SYNC: generated collision tables not present`)
 and the animation code refuses every command, so a build from this source runs the game's own lifted animation and
 collision SPU programs instead (same result, slower: about 2.4 ms per frame in animation and about 1.4 ms in collision
@@ -148,6 +159,7 @@ and use `Install.bat` / `Play.bat` as in the release.
 src\                  the port: main.cpp (loader, frame clock), install\ (disc installer), settings.cpp (tod.ini),
                       ui\ (F1 settings page, Dear ImGui), patches\ (button prompts, SIXAXIS), input\, kernel\, stubs\
 tools\                lift_ppu.ps1, lift_spu.ps1, lift_dynovl.py, tod_spu.py, self2elf.py, build_win.bat, build_setup.bat (tod_setup.exe), ...
+tools\spu_native\     make_native.py and its helpers: the faster animation and collision code, made from your own copy
 tools\analysis\       small read-only analysis helpers used while reverse engineering (need your own extracted data)
 release\              Install.bat, Play.bat and the PowerShell scripts shipped in the release zip
 docs\                 developer notes (partly in Italian): SPU inventory, raw SPU collision programs, frame rate, camera, textures...

@@ -19,8 +19,8 @@ Ratchet & Clank: Tools of Destruction Recompiled includes or links the following
 corresponding source code of the program (including that decoder, unmodified, in its own directory) is published at
 https://github.com/Re-TeRo17/ratchet-tod-recomp and in the `ps3recomp` fork it points to, together with the build
 scripts, so that you can rebuild `tod.exe` with a modified decoder. The licence text:
-https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html (also in `ps3recomp/third_party/at3_standalone/COPYING.LGPLv2.1`
-in the source).
+https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html (also in `licenses/LGPL-2.1.txt`
+next to `tod.exe`, and in `release/licenses/LGPL-2.1.txt` in the source).
 
 ## Button prompt images
 
