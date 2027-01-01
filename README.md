@@ -49,7 +49,7 @@ graphics by Direct3D 12. There is no emulation at run time.
 **Nothing of the game is in this download.** You need your own copy of the game (the disc). The
 installer takes it from there.
 
-**Version 2.0.0 is out** (1 January 2027): the last big release. It fixes weapons that did no damage and the
+**Version 2.0.0 is out** (1 January 2027): the last major update. It fixes weapons that did no damage and the
 freeze while loading animations, installs from `tod.exe` without `.bat` files, and adds a page of
 optional **remastered effects**. See the [changelog](CHANGELOG.md). Thank you to the project's
 [supporters](#supporters)!
@@ -334,7 +334,7 @@ The most used keys:
 | Key | Meaning |
 |---|---|
 | `RSX_SCALE` | Internal resolution as a multiple of 1280x720: 1 = 720p, 1.5 = 1080p, 2 = 1440p, 3 = 4K (range 0.5 to 8). This is the biggest performance lever. |
-| `RSX_AA` | `off`, `fxaa`, `msaa2`, `msaa4`, `msaa8`. MSAA x8 at 4K is heavy and not recommended below an RTX 3080. |
+| `RSX_AA` | `off`, `fxaa`, `msaa2`, `msaa4`, `msaa8`. At 4K we recommend MSAA x4, above all with the remastered effects on or with 8 GB of video memory; x8 is heavy and not recommended below an RTX 3080. |
 | `RSX_DISPLAY`, `RSX_WINDOW` | `windowed` (with a size such as `1920x1080`; `RSX_WINDOW` is used only in this mode), `borderless` (a window over the whole screen) or `fullscreen` (exclusive full screen). |
 | `RSX_VSYNC` | 1 = sync to the monitor (default), 0 = off. |
 | `TOD_FPS` | A cap (10 to 1000: 30, 60, 120...) or `lock60`. Above 60 VSync is switched off by itself (unless `RSX_VSYNC` is set) and the physics uses a smaller time step. 60 is what the port is tuned for. |
@@ -392,10 +392,6 @@ changed in **F1 > Controls** (Enter or click a row, then press the new key), and
 A few rough edges remain. If you run into something that is not here,
 please [report it](#reporting-bugs).
 
-- **The very busiest fights can still drop below 60 fps.** On the reference PC (Ryzen 5 3600 + RTX
-  3070, 4K with MSAA x8) most of the game holds 59-60 fps, but scenes with more than about 3000 draws
-  per frame (big fights in Metropolis, for example) can drop to about 50. They are limited by the CPU,
-  so a lower resolution helps them little.
 - **Reported, but never reproduced here** (a log helps: `log\tod.log`, plus the planet and what you were doing):
   a crash in the Clank section on Fastoon (#40); walking bird enemies on Fastoon that may take no explosion
   damage (#46); some screens in levels that may flicker; plants that disappear.
@@ -406,11 +402,6 @@ please [report it](#reporting-bugs).
   Program settings) solved it (#5). Not reproduced here; try it only if nothing else helps.
 - **Video memory:** if other programs use a lot of the GPU's memory, Windows gives the game less, and a
   short stutter can happen when a heavy scene starts.
-- **The port's own windows** (F1, F5, yes/no boxes, save list) have no sounds.
-- **Barefoot Ratchet** (`TOD_BAREFOOT`) only works with the base suit.
-- **Some frame drops are left in the heaviest fights:** 60 fps is not yet rock solid at 4K with MSAA x8.
-  With every remastered effect on as well, a very crowded fight can need more than 8 GB of video memory: on an 8 GB
-  card use MSAA x4.
 - **Combat log** (`TOD_COMBAT_LOG`) is a beta.
 - **The game's own dynamic difficulty** (`TOD_DIFF_LOCK = 0`) still climbs too fast; by default the
   difficulty stays at the level picked in GAME OPTIONS.
@@ -441,7 +432,7 @@ filing a new report.
 
 ## Roadmap
 
-Version 2.0.0 is meant to be the last big release: what was planned and worked is in it. Serious bugs
+Version 2.0.0 is meant to be the last major update: what was planned and worked is in it. Serious bugs
 can still get a fix. HDR and a native Linux or Mac build are not planned.
 
 News: [@Re_TeRo17 on X](https://x.com/Re_TeRo17) and the [Discord](https://discord.gg/S4jd7643mg).

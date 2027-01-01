@@ -2,7 +2,7 @@
 
 ## 2.0.0 (1 January 2027)
 
-The last planned version of the port.
+The last major update of the port.
 
 ### Fixed
 - Weapons that sometimes did no damage: Fusion Grenade, Predator Launcher, Shock Ravager and other weapons with explosions or projectiles (#39, #42, #46). Same cause: the Tornado Launcher sometimes hurt Ratchet (#29).
@@ -14,21 +14,33 @@ The last planned version of the port.
 - Clank and the wrench sometimes vanished from Ratchet's back, for example on Kreeli Comet: the game ran out of slots for visible objects. The cause of other things that vanish may be the same.
 - The game did not start from a folder whose name has letters outside the Windows code page, and could not open levels from very deep folders.
 - The game could stop forever when leaving Cobalia with the teleport menu.
+- A line down the middle of mirrored faces and objects, for example Captain Qwark's face.
+- A dark patch between Ratchet's eyes in a Slag's Fleet cutscene.
+- Ratchet's face vanished with the last armour and "Remove helmet" on: only his teeth and cap were left.
+- God mode switched itself off when moving between planets.
+- The mouse pointer stayed visible over the game window.
+- The teleport menu listed three places in Meridian City that do not exist.
+- The combat log (beta) wrote "target" instead of Ratchet on Fastoon (#29).
+- The installer now says what is wrong: a path that is too long, a folder it cannot write to, or the wrong game executable (#1, #19, #20).
+- The options menu showed the wrong value for settings typed by hand in `tod.ini`, such as a custom window size.
+- Restarting from the options overwrote the detailed log of the session.
+- Some Italian menu texts had wrong accents.
+- The game threads get more stack space, after a report of "ran out of stack space" (#47). We can't confirm that it fixes that crash.
+- Fewer hitches in heavy fights: video memory is reused more (17 slow frames instead of 41 in our test fight on Rykan V, and about 900 MB less at 4K).
+- The game uses less processor time while paused.
 
 ### Changed
 - No more `Install.bat` / `Play.bat`: start `tod.exe`. It installs on the first run and writes `log\tod.log`. (A small `Play.bat` is still in the zip, only so that the updater of older versions accepts it.)
 - The zip no longer contains `tod.ini`, so unpacking over an old folder keeps your settings.
 - Most settings now apply at once; the game language still needs a restart.
-- The game threads get more stack space, after a report of "ran out of stack space" (#47). We can't confirm that it fixes that crash.
 - A late sound block is now covered instead of leaving a gap (#2, #44, #45). We could not reproduce the crackling, so it may still happen.
 - Processors without AVX2 get a second, compatible executable, picked automatically (SSE4.2 needed). Not tested on a real old processor (#7, #15).
-- Fewer hitches in heavy fights: video memory is reused more (17 slow frames instead of 41 in our test fight on Rykan V, and about 900 MB less at 4K).
 - The executable is now optimised with a profile taken from a real fight, so the busiest scenes cost less processor time.
-- The game uses less processor time while paused.
 - The experimental ray-traced ambient occlusion and screen-space reflections are gone. Old lines in `tod.ini` do no harm.
 
 ### New, off by default
 Turn these on in the options menu or in the F1 page.
+Recommended at 4K with these effects on: MSAA x4, above all on a graphics card with 8 GB of memory.
 - A "Remastered effects" page: better water, fire and explosions, sparks, ice, foliage, metal, stone and cloth, eyes, fur, sky, snow and rain, reflections on shiny floors, light from fire and lasers, heat haze, contact shadows, light shafts, depth of field, adaptive brightness, vignette, motion blur, film grain.
 - Live effect viewer: with the free camera on, F11 stops the world, orbits the camera and tunes the active effects.
 - FSR 1 and FSR 2 upscaling (#4), and sharper full-screen movies (FSR 1).
@@ -55,10 +67,6 @@ Not fixed, because we could not reproduce them. A log helps (`log\tod.log`, plus
 - In borderless window mode the game got stuck twice while starting, out of a very large number of starts; the cause is unknown. If it happens, close it and start it again.
 
 Still open:
-- The frame rate can drop below 60 fps in the busiest fights and places (#48).
-- At 4K with MSAA x8 and every remastered effect on, a long and very crowded fight can need more than 8 GB of video memory: the frame rate then drops hard and the game can stop for about half a second. On an 8 GB card use MSAA x4.
-- The port's own windows (F1, F5, yes / no boxes, save list) have no sounds.
-- Barefoot Ratchet only works with the base suit.
 - The game's own dynamic difficulty (`TOD_DIFF_LOCK = 0`) climbs too fast. By default the difficulty stays at the level you pick.
 - The smoke of Clank's rocket boost can appear late the first time.
 - The on-screen combat log is a beta.
