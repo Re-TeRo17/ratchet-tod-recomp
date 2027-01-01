@@ -165,7 +165,7 @@ numbers), audio and video, input, saves, mods folder.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/01_clank_metal.jpg" alt="Clank, Fastoon: Metal and depth of field"><br><sub><b>Clank, Fastoon</b> - metal and depth of field</sub></td>
+    <td width="50%"><img src="docs/screenshots/01_clank_chrome.jpg" alt="Clank: Chrome that reflects the scene"><br><sub><b>Clank</b> - chrome that reflects the scene</sub></td>
     <td width="50%"><img src="docs/screenshots/02_ratchet_profile.jpg" alt="Ratchet: Fur, eyes and leather"><br><sub><b>Ratchet</b> - fur, eyes and leather</sub></td>
   </tr>
   <tr>
@@ -174,7 +174,7 @@ numbers), audio and video, input, saves, mods folder.
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/05_duo_chrome.jpg" alt="Ratchet and Clank: Chrome and eyes"><br><sub><b>Ratchet and Clank</b> - chrome and eyes</sub></td>
-    <td width="50%"><img src="docs/screenshots/06_warbot_metal.jpg" alt="Talwyn's war robot: Worn metal"><br><sub><b>Talwyn's war robot</b> - worn metal</sub></td>
+    <td width="50%"><img src="docs/screenshots/06_cronk_metal.jpg" alt="Cronk: Worn metal"><br><sub><b>Cronk</b> - worn metal</sub></td>
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/08_zoni.jpg" alt="The Zoni: Chrome, sparks and glow"><br><sub><b>The Zoni</b> - chrome, sparks and glow</sub></td>
@@ -187,6 +187,10 @@ numbers), audio and video, input, saves, mods folder.
   <tr>
     <td width="50%"><img src="docs/screenshots/12_metropolis_fountain.jpg" alt="Metropolis, Kerwan: Fountains and brass"><br><sub><b>Metropolis, Kerwan</b> - fountains and brass</sub></td>
     <td width="50%"><img src="docs/screenshots/13_iris_ice.jpg" alt="Iris: Ice, snow and light shafts"><br><sub><b>Iris</b> - ice, snow and light shafts</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/14_imperial_rain.jpg" alt="Imperial Fight Fest: Heavy rain"><br><sub><b>Imperial Fight Fest</b> - heavy rain</sub></td>
+    <td width="50%"><img src="docs/screenshots/15_meridian_glass.jpg" alt="Meridian City: Glass and shiny floors"><br><sub><b>Meridian City</b> - glass and shiny floors</sub></td>
   </tr>
 </table>
 
