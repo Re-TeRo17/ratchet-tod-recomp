@@ -8,7 +8,7 @@
 - [Performance](#performance)
 - [Audio and video](#audio-and-video)
 - [Input](#input)
-- [Experimental options (off by default)](#experimental-options-off-by-default)
+- [Ultrawide and mouse camera (off by default)](#experimental-options-off-by-default)
 - [Saves, language and installation](#saves-language-and-installation)
 
 ## Graphics
@@ -21,6 +21,7 @@
 - Optional **remastered effects** (2.0.0, off by default): water, ice, metal, fire, sparks, foliage, sky,
   materials, light and camera effects. See [Settings](SETTINGS.md#remastered-effects).
 - Optional FSR 1 or FSR 2 upscaling and a wider field of view (2.0.0).
+- Free camera and photo mode (F6, 2.0.0, off by default), with a viewer (F11) that tunes the active effects.
 - True 4K for the 3D scene: the game's 960x704 scene render is no longer stretched 4/3 in width
   (`RSX_HSTRETCH_FIX`, on by default), so Ratchet and the world are as sharp as the rest of the image.
 - Character ground shadows restored and the shadow bias reworked (polygon offset in the vertex
@@ -36,7 +37,11 @@
 - Native fast paths for two of the game's heaviest SPU jobs (skeletal animation and collision
   queries), so they run as plain native code instead of the lifted SPU version, and 17 graphics job
   modules use a round-toward-zero fast float path.
-- Reference numbers for 1.2.0 (Ryzen 5 3600 + RTX 3070, 4K, MSAA x8). Each one is an automated
+- 2.0.0 (Ryzen 5 3600 + RTX 3070, 4K, MSAA x4): about 59 fps on average over 23 minutes of play on nine
+  levels with some remastered effects on, and 55 to 58 fps in crowded test fights on Rykan V with all of them on.
+- 2.0.0 added: video memory is reused more (fewer hitches in big fights, about 900 MB less at 4K), the
+  whole executable is optimised with a profile taken from a real fight, and collision checks copy less memory.
+- Older reference numbers, from 1.2.0 (Ryzen 5 3600 + RTX 3070, 4K, MSAA x8). Each one is an automated
   3-minute fight with all the weapons, heavier than normal play:
 
   | Area | Average fps | Seconds at 59-60 fps |
@@ -53,7 +58,7 @@
 - The graphics command list is recorded on its own thread and the draws of each frame are prepared
   on three worker threads. The vertex cache is large enough for the busiest scenes (in 1.0 it was
   emptied every few frames in Metropolis, a hitch of about 35 ms each time).
-- Shaders are built before you play: the download holds a map of the game's 1719 graphics pipelines
+- Shaders are built before you play: the download holds a map of the game's 1724 graphics pipelines
   (`shaders\pipemap.bin`), built once on the first start and kept in `cache\`, so new areas do not
   stutter the first time an effect appears. Pipelines seen while playing are added to the cache.
 - The hitch when the game autosaves is shorter (about 620 ms before, about 400 ms now).
@@ -62,7 +67,7 @@
   and a profile-guided build of the graphics code. Each one can be turned off in `tod.ini`.
 - 1.2.0 added: the draws of each frame are prepared on three threads, the SPU collision jobs run on a
   native engine, render targets share memory blocks and offscreen passes no longer get an MSAA copy,
-  frames follow the monitor's refresh, and the 1719 graphics pipelines are built before you play. See
+  frames follow the monitor's refresh, and the graphics pipelines are built before you play. See
   the [changelog](../CHANGELOG.md) for the measured numbers; `TOD_PERF_DEFAULTS=0` (environment variable)
   goes back to the 1.1 behaviour.
 - The game's SPU code runs on your CPU cores, so a fast 6+ core CPU matters most.
@@ -84,8 +89,10 @@
 - Controllers through SDL2 and XInput: Xbox, DualShock 4, DualSense, Switch Pro and others.
 - The button icons in the game follow the pad you use (PlayStation 3/4/5, Xbox, Switch) or the
   keyboard.
+- **Sixaxis motion controls** (2.0.0, `PAD_MOTION = 1`, off by default) on controllers with motion sensors;
+  tried with a DualSense only. **D-pad left / right to change weapon** (`TOD_DPAD_WEAPONS = 1`).
 - Keyboard and mouse: every key is rebindable in F1 > Controls (written to `tod.ini` as `KEY_*`),
-  including keys for the camera (the right stick), unbound by default; the experimental mouse camera
+  including keys for the camera (the right stick), unbound by default; the mouse camera
   below is the other way to steer it. See [Controls](../README.md#controls).
 - **Xbox impulse triggers** (1.1): on an Xbox One / Series controller the motor in the right trigger
   kicks at every shot. On by default; F1 > System > Xbox impulse triggers (`TOD_XB_TRIGGERS`).
@@ -97,10 +104,12 @@
   PS3 layout). `TOD_DS_TRIGGERS`, `TOD_DS_TRIGGER_STRENGTH` and `TOD_DS_FIRE_R2` are also in F1 >
   System. The trigger effects are from [RACiT](https://github.com/HighDrexler/RACiT) (MIT).
 
-## Experimental options (off by default)
+<a id="experimental-options-off-by-default"></a>
+
+## Ultrawide and mouse camera (off by default)
 
 Both are switched on in `tod.ini` (next to `tod.exe`): remove the `#` at the start of the line and
-set the value (both can also be changed in the F1 page and apply at once). They are not as well tested as the rest.
+set the value (both can also be changed in the F1 page and apply at once).
 
 - **Ultrawide**: `TOD_ASPECT = 21:9` (or `32:9`, `43:18`, any `w:h` or ratio from 1.2 to 4, or `auto`).
   Also in F1 > Video > Aspect ratio. Without it a wide screen shows the 16:9 picture with black bars at
@@ -109,13 +118,13 @@ set the value (both can also be changed in the F1 page and apply at once). They 
   `RSX_WINDOW` in windowed mode (1280x720 if unset, which is 16:9: nothing changes). For a 3440x1440
   monitor use `TOD_ASPECT = auto` or `43:18` (21:9 leaves about 40 px of bar on each side).
   `RSX_WINDOW` is used only in windowed mode. Use `RSX_SCALE` 2-3 (the horizontal resolution is
-  1280 x `RSX_SCALE`). Read at start-up only. The HUD, the weapon wheel and the menus stay 16:9 in the
+  1280 x `RSX_SCALE`). The HUD, the weapon wheel and the menus stay 16:9 in the
   middle of the screen (the pause menu background covers the whole width); pre-rendered movies stay 16:9 with bars.
 - **Mouse camera**: `TOD_MOUSE = 1`, or F1 > Controls > Mouse camera. The mouse drives the right stick (camera and aim); left button =
   R1 (fire), right button = L1 (strafe / lock-on), middle button = Triangle (quick select), wheel =
   D-pad left/right, `Esc` = Start. `TOD_MOUSE_SENS` (default 1.0), `TOD_MOUSE_INVERT_Y` and
   `TOD_MOUSE_WHEEL = off` fine-tune it (the mouse buttons can be reassigned in F1 > Controls). Because it feeds the right stick, the top turning speed is
-  the game's own Camera Speed option: raise it in the game's Options. F1 releases the cursor.
+  the game's own Camera Speed option: raise it in the game's Options. **Direct mouse camera** (`TOD_MOUSE_DIRECT = 1`, 2.0.0) turns the camera exactly as far as the mouse moves, without that limit; aiming views may not be covered. F1 releases the cursor.
 
 ## Saves, language and installation
 

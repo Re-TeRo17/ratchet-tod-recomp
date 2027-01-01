@@ -58,8 +58,8 @@ picker and the difficulty selector.
 Version 1.2.1 (8 November 2026) added real ultrawide and the PC settings in the game's own Options menu.
 Version 1.2.0 (7 November 2026) made the frame rate much steadier. Version 1.1 (4 November 2026) added a save slot list and the
 missing level voices. Version 1.0 was the first public release (2 November 2026; development started
-on 20 October 2026). The game can be played from start to finish, but the port is not finished: see
-[Status](#status) and [Known issues](#known-issues) before you start.
+on 20 October 2026). The whole game has been played from start to finish on 1.3.0. See [Status](#status) and
+[Known issues](#known-issues) before you start.
 
 ## What's new in 2.0.0
 
@@ -128,36 +128,38 @@ on 20 October 2026). The game can be played from start to finish, but the port i
 - **Native, not emulated.** The game's code is recompiled ahead of time into a Windows executable.
 - **Any resolution, and the 3D scene really is 4K.** The internal resolution is a free multiple of the
   game's 1280x720 (1080p, 1440p, 4K and beyond), with MSAA or FXAA and 16x anisotropic filtering. The
-  game renders its 3D scene at 960x704 and stretches it afterwards; in 1.0 that stretch is undone, so
-  the scene is sharp at 4K instead of being enlarged by a third in width.
+  PS3 game draws its 3D scene at 960x704 and stretches it; here it is not stretched, so 4K is sharp.
 - **A 60 fps target** (the original runs at 30 fps in many places). On a Ryzen 5 3600 + RTX 3070 at 4K
-  with MSAA x8, 1.2.0 averages 59 fps on Cobalia, 57 in fights on Rykan V and on the Apogee Space
-  Station, and 54 in the busiest fights in Metropolis (it was about 31 there in 1.0). Details:
-  [Features: Performance](docs/FEATURES.md#performance) and [Known issues](#known-issues).
-- **Character ground shadows are back**, with reworked shadow bias.
-- **Optional remastered effects** (off by default): metal, water, ice, fire, sky, foliage and more.
-- **In-game settings page** (F1, or hold SELECT on a controller): resolution, window mode, VSync, FPS
-  limit, anti-aliasing, game language, button prompts, and a **Controls** tab to rebind every key and
-  mouse button.
+  with MSAA x4, 2.0.0 averaged about 59 fps over 23 minutes of play on nine levels, with some remastered
+  effects on, and 55 to 58 fps in our crowded test fights on Rykan V with all of them on. Details:
+  [Features: Performance](docs/FEATURES.md#performance).
+- **Character ground shadows**, which early builds of the port did not show.
+- **26 optional remastered effects** (off by default): metal, water, ice, fire, sky, foliage and more.
+- **Optional FSR 1 and FSR 2 upscaling**, and a wider field of view.
+- **Free camera and photo mode** (F6, off by default): stop the world, zoom, tilt and save a PNG.
+- **Extra ways to play**, all optional: boss fights to replay with the loadout you pick, enemy waves,
+  Mr. Zurkon as a weapon, and a window (F5) to teleport and to play 69 cutscenes and movies.
+- **Settings in the game**, in its own Options menu and in the F1 page (or hold SELECT on a controller):
+  resolution, window mode, VSync, FPS limit, anti-aliasing, effects, game language, button prompts, and a
+  **Controls** tab to rebind every key and mouse button. Almost everything applies at once.
 - **DualSense adaptive triggers** that follow the weapon in Ratchet's hands (click, heavy pull, rattle,
   flamethrower drag), with a kick at every shot; on by default, adjustable in F1.
-- **In-game Cheats tab** (F1): god mode, infinite ammo, bolts, all weapons, the game's own cheats; off
+- **Cheats** (F1 and EXTRA > CHEAT in the Options menu): god mode, infinite ammo, bolts, all weapons, the game's own cheats; off
   at every start.
-- **One-click installer** that builds the game folder from your own decrypted disc dump and checks that
+- **Installer inside `tod.exe`** that builds the game folder from your own decrypted disc dump and checks that
   it is the right disc. Nothing of the game is shipped.
 - **Game language of your choice** (text, voices and subtitles that the disc offers), and button
   prompts that follow your controller: PlayStation 3/4/5, Xbox, Switch or keyboard.
-- **Shaders built before you play:** the 1719 graphics pipelines the game uses are compiled once on the
+- **Shaders built before you play:** the 1724 graphics pipelines the game uses are compiled once on the
   first start (about 25 s, with a progress window) and kept in `cache\`.
 - **Discord Rich Presence**: the planet you are on and the time played, while Discord is running.
-- **Ultrawide** (21:9, 3440x1440, 32:9; off by default, F1 > Video) and, experimental, the mouse camera (F1 >
-  Controls); see
-  [Features: Experimental options](docs/FEATURES.md#experimental-options-off-by-default).
+- **Ultrawide** (21:9, 3440x1440, 32:9; off by default, F1 > Video) and a **mouse camera** (off by default,
+  F1 > Controls); see [Features](docs/FEATURES.md#experimental-options-off-by-default).
+- **Older processors:** without AVX2 the game starts a compatible version by itself.
 - **Free and open source** (MIT). The repository holds the port's own code and the scripts to build it
   from your own disc.
 
-The full list is in [docs/FEATURES.md](docs/FEATURES.md): graphics, performance (with the 1.2.0
-numbers), audio and video, input, saves, mods folder.
+The full list is in [docs/FEATURES.md](docs/FEATURES.md): graphics, performance, audio and video, input, saves, mods folder.
 
 <sub><a href="#top">back to top</a></sub>
 
@@ -223,7 +225,7 @@ link and it can be added here.</sub>
 2. Start **`tod.exe`**, pick your **decrypted** `.iso` or disc folder (European disc, BCES00052) and
    press **Install**.
 3. When it is done the game starts. Later, just start `tod.exe`.
-4. Press **F1** in the game for the settings page. Later, run **`Update.bat`** to get new versions.
+4. Press **F1** in the game for the settings page. When a newer version comes out, run **`Update.bat`** to get new versions.
 
 More detail in [Installing](#installing); your disc must be one of the
 [supported game files](#which-game-files-work).
@@ -304,11 +306,12 @@ because the download holds `tod.default.ini` instead of `tod.ini` and has no sav
 
 There is no native Linux build, but the Windows build runs through Proton. These steps come from a
 player's guide ([#18](https://github.com/Re-TeRo17/ratchet-tod-recomp/issues/18), tested on an ASUS ROG
-Ally X with SteamOS and GE-Proton 11-12); they are not official support. See also
+Ally X with SteamOS and GE-Proton 11-12, with an older version); we have not tried 2.0.0 there, and they are not official support. See also
 [#9](https://github.com/Re-TeRo17/ratchet-tod-recomp/issues/9).
 
 1. Install GE-Proton (for example with ProtonUp-Qt from Desktop Mode).
-2. Unzip the port into a folder and put your decrypted `.iso` next to `tod_setup.exe`.
+2. Unzip the port into a folder and put your decrypted `.iso` next to `tod_setup.exe` (the same installer as
+   in `tod.exe`, for the command line).
 3. In Desktop Mode open Konsole in that folder and run the installer through Proton (change the
    GE-Proton folder name and the `.iso` name to yours):
 
@@ -328,12 +331,12 @@ Ally X with SteamOS and GE-Proton 11-12); they are not official support. See als
 
 Edit `tod.ini` (every line is explained inside), or press **F1** in the game (on a controller: hold
 **SELECT** for two seconds) to open the settings page (tabs): **Video** (internal resolution, window mode and size, VSync, FPS
-limit, anti-aliasing, anisotropic filtering, texture sharpness, shadow and bloom resolution, FPS
-counter), **Remastered effects** (the optional new effects), **System** (the
-**game language**, button prompts, saves folder, update check, DualSense and Xbox trigger options, the
-experimental teleport menu), **Cheats**, **Controls** (keyboard and mouse bindings, mouse camera),
-**Coming soon** (greyed placeholders) and **Credits**. "Apply and save"
-writes `tod.ini`; everything applies at once, except the language (at the next start).
+limit, aspect ratio, field of view, upscaling, anti-aliasing, anisotropic filtering, texture sharpness, shadow and
+bloom resolution, FPS counter), **Remastered** (the 26 optional effects), **System** (the **game language**, button
+prompts, saves folder, update check, DualSense and Xbox trigger options, game options, the teleport window),
+**Cheats**, **Loadout** (armor, health, weapons and their levels), **Boss fights**, **Controls** (keyboard and mouse
+bindings, mouse camera) and **Credits**. "Apply and save" writes `tod.ini`; everything applies at once, except the
+language (at the next start). The game's own Options menu has almost all of them too.
 
 Defaults of this release: 1080p internal resolution (`RSX_SCALE = 1.5`), MSAA x4, anisotropic x16,
 borderless window, VSync on, 60 fps target, English.
@@ -350,9 +353,8 @@ The most used keys:
 | `TOD_FPS_COUNTER` | 0 = off, 1 = FPS, 2 = detailed (FPS, frame time, 1% low of the last 5 s, GPU and CPU load, video memory). |
 | `PS3_LANG` | Game language (text, voices and subtitles), also in F1 > System. |
 
-Everything else (anisotropic filtering, the remastered effects,
-button prompts, audio latency, save slot list, level streams, the 1.1 and 1.2.0 speed-ups, `TOD_PCORES`,
-shader pre-build, `RSX_CROP_BARS`, update check, `PS3_VFS_ROOT`), the language values and the notes on
+Everything else (the remastered effects, upscaling, field of view, free camera, button prompts, audio latency,
+save slot list, ultrawide, `RSX_CROP_BARS`, update check, `PS3_VFS_ROOT`...), the language values and the notes on
 frame rate and shader stutter are in [docs/SETTINGS.md](docs/SETTINGS.md).
 
 <sub><a href="#top">back to top</a></sub>
@@ -373,8 +375,10 @@ changed in **F1 > Controls** (Enter or click a row, then press the new key), and
 | L2 / R2 | `1` / `2` |
 | Start / Select | `Enter` / `Tab` |
 | Settings page | `F1` (controller: hold Select for 2 s) |
+| Free camera and photo mode | `F6`, if switched on in F1. `W` `A` `S` `D` to move, `Q` / `E` up / down, mouse or right stick to look, `Shift` faster; `Space` stops the world, the wheel zooms, `Z` / `X` tilt, `R` resets, `F9` saves a PNG in `screenshots` |
+| Effect viewer | `F11`, with the free camera switched on: stops the world and tunes the active effects |
 | Detailed log mark | `F7`: puts a mark in `log\tod_v2_*.jsonl` at the moment something goes wrong |
-| Teleport menu | `F5`, only if switched on in F1 > System (experimental, for testing) |
+| Teleport, cutscenes and movies | `F5`, if switched on in F1 > System |
 | Quit | the window's close button, `Alt+F4` or `Shift+Esc` (`Esc` alone does not quit) |
 
 ## Status
@@ -383,15 +387,16 @@ changed in **F1 > Controls** (Enter or click a row, then press the new key), and
 |---|---|
 | Boot, menus, saving and loading | Works |
 | Playing through the planets | Works. The whole game has been played from start to finish on 1.3.0 |
-| Frame rate | 60 fps in most places at 1080p. At 4K with MSAA x8 on an RTX 3070 / Ryzen 5 3600 (1.2.0): average 59 fps over a 14-minute session at Sargasso, 57 fps in a heavy fight at Rykan V; the busiest fights (more than about 3000 draws per frame) can drop to about 50 fps |
+| Frame rate | 60 fps in most places. At 4K with MSAA x4 on an RTX 3070 / Ryzen 5 3600: about 59 fps on average over 23 minutes and nine levels; lower in the busiest fights |
 | Graphics | Direct3D 12 renderer, any internal resolution, MSAA/FXAA, anisotropic filtering, optional remastered effects (Direct3D 12 only). A Vulkan renderer exists but is experimental (`RSX_BACKEND = vulkan`) |
 | Audio and music | Works. Low-latency output is off by default for stability |
 | Cutscenes / movies | Play (the game's own video decoder) |
-| Controllers | Works (Xbox, PlayStation, Switch pads); the button icons follow the pad. DualSense adaptive triggers per weapon (not yet tested on many pads) |
-| Keyboard and mouse | Works; every key rebindable in F1 > Controls. The mouse camera is experimental and off by default |
+| Controllers | Works (Xbox, PlayStation, Switch pads); the button icons follow the pad. DualSense adaptive triggers per weapon. Sixaxis motion controls are off by default and tried with a DualSense only |
+| Keyboard and mouse | Works; every key rebindable in F1 > Controls. A mouse camera, also direct (not through the stick), is there and off by default |
 | Save data | Works. Saves are in `gamedata\dev_hdd0\home\00000001\savedata` (F1 > System > Saves folder opens it; `PS3_SAVEDATA_ROOT` in `tod.ini` moves it), one `BCES00052_SAVE_<n>` folder per save in the layout RPCS3 uses. Copying saves to and from RPCS3 should work but is not tested yet. Not compatible with a real console (saves are not encrypted) |
 | Online / PSN features | Not available (the game has none that matter) |
 | Other regions / PSN versions | Not supported |
+| Processors without AVX2 | A compatible version starts by itself; slower, and not tested on a real old processor |
 | Linux / Steam Deck | No native build; the Windows build runs through Proton (see [Steam Deck / SteamOS](#steam-deck--steamos-proton-community-guide)) |
 
 <sub><a href="#top">back to top</a></sub>
@@ -410,22 +415,7 @@ please [report it](#reporting-bugs).
 - **The game's own dynamic difficulty** (`TOD_DIFF_LOCK = 0`) still climbs too fast; by default the
   difficulty stays at the level picked in GAME OPTIONS.
 - **Clank's rocket boost:** its smoke can appear late the first time it is used.
-- **Short pauses** on autosave (about 0.4 s, down from 0.6 s) and while a level or a cutscene loads.
-- **Audio:** an occasional short crackle, mostly while the frame rate dips or an area loads. Raising
-  `AUDIO_LATENCY_MS` in `tod.ini` (for example to 48) may help.
-- **Water:** a few surfaces can be invisible or incomplete (for example the large round pool on
-  Fastoon), and underwater can show as a flat colour.
-- **Shadows:** an occasional artefact can still appear in some scenes (the flicker of the shadows
-  of Ratchet, enemies and allies in long fights is fixed in 1.2.0). (Small plants and crates casting no shadow is how the PS3 original looks
-  too.)
-- **Very long sessions:** a rare freeze has been reported after many hours of play. 1.2.0 fixes two
-  causes of freezes (Intel hybrid CPUs, and the character animation job getting stuck) and 2.0.0 one more
-  (a background job holding the animation job back); if it still
-  happens to you, please send `log\tod.log` and `log\tod_v2_*.jsonl`. Saving now and then is a good
-  habit.
-- **Experimental option**, off by default: the mouse camera (`TOD_MOUSE`: it
-  drives the right stick, so its top speed is the game's Camera Speed option). See
-  [Features](docs/FEATURES.md#experimental-options-off-by-default).
+- **Short pauses** on autosave (about 0.4 s) and while a level or a cutscene loads.
 - **Hardware not tested yet:** AMD and Intel GPUs. Reports are very welcome.
 
 The current list of reported problems is on
@@ -521,14 +511,14 @@ Ratchet & Clank was my first video game series, and I have loved its PlayStation
 since. It always bothered me to see them stuck on a single, ageing console, so I wanted everyone to
 be able to enjoy this wonderful series at its best: natively on PC, at high resolution and 60 fps.
 
-This is a passion project, made in my spare time, so I will keep improving it whenever I can. If you
-would like to support it, you can [buy me a coffee](https://buymeacoffee.com/tero17).
+This is a passion project, made in my spare time. Version 2.0.0 is the last major update, but serious
+bugs can still get a fix. If you would like to support it, you can
+[buy me a coffee](https://buymeacoffee.com/tero17).
 
 A big thank you to [dod3-recomp](https://github.com/soyjxck/dod3-recomp) and
-[RACiT](https://github.com/HighDrexler/RACiT): ideas and code from both went into the latest fixes of
-this port.
+[RACiT](https://github.com/HighDrexler/RACiT): ideas and code from both went into this port.
 
-Once this one is finished, I would love to bring the other PlayStation 3 Ratchet & Clank games to PC
+Now that this one is done, I would love to bring the other PlayStation 3 Ratchet & Clank games to PC
 as well.
 
 Thank you for playing.

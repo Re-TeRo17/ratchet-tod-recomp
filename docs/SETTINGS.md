@@ -16,10 +16,10 @@
 Edit `tod.ini` (every line is explained inside), or press **F1** in the game (on a controller: hold
 **SELECT** for two seconds) to open the settings page (tabs): **Video** (internal resolution, window mode and size, VSync, FPS
 limit, anti-aliasing, anisotropic filtering, texture sharpness, shadow and bloom resolution, FPS
-counter, upscaling, field of view), **Remastered effects**, **System** (the
+counter, upscaling, field of view), **Remastered**, **System** (the
 **game language**, button prompts, saves folder, update check, DualSense and Xbox trigger options, the
-experimental teleport menu), **Cheats**, **Controls** (keyboard and mouse bindings, mouse camera),
-**Coming soon** (greyed placeholders) and **Credits**. "Apply and save"
+teleport window), **Cheats**, **Loadout**, **Boss fights**, **Controls** (keyboard and mouse bindings, mouse camera),
+and **Credits**. "Apply and save"
 writes `tod.ini`; everything applies at once, except the language (at the next start).
 
 Defaults of this release: 1080p internal resolution (`RSX_SCALE = 1.5`), MSAA x4, anisotropic x16,
@@ -28,7 +28,7 @@ borderless window, VSync on, 60 fps target, English.
 | Key | Meaning |
 |---|---|
 | `RSX_SCALE` | Internal resolution as a multiple of 1280x720: 1 = 720p, 1.5 = 1080p, 2 = 1440p, 3 = 4K (range 0.5 to 8). This is the biggest performance lever. |
-| `RSX_AA` | `off`, `fxaa`, `msaa2`, `msaa4`, `msaa8`. MSAA x8 at 4K is heavy and not recommended below an RTX 3080. |
+| `RSX_AA` | `off`, `fxaa`, `msaa2`, `msaa4`, `msaa8`. At 4K we recommend MSAA x4, above all with the remastered effects on or with 8 GB of video memory; x8 is heavy and not recommended below an RTX 3080. |
 | `RSX_ANISO` | Anisotropic filtering, 1 to 16 (default 16). |
 | `RSX_DISPLAY`, `RSX_WINDOW` | `windowed` (with a size such as `1920x1080`; `RSX_WINDOW` is used only in this mode), `borderless` (a window over the whole screen) or `fullscreen` (exclusive full screen). Without a setting the game starts windowed; this release's `tod.ini` sets `borderless`. |
 | `RSX_VSYNC` | 1 = sync to the monitor (default), 0 = off. |
@@ -37,7 +37,7 @@ borderless window, VSync on, 60 fps target, English.
 | `RSX_SHADOW_SCALE` | Resolution multiplier of the per-object shadow maps, on top of the internal resolution: 1, 2 (default, "High") or 4. F1 > Video; applies at once. |
 | `RSX_BLOOM_SCALE` | The same for the bloom blur chain: 1, 2 (default) or 4. Applies at once. |
 | `RSX_TEX_LOD_BIAS` | Texture sharpness: 0 (default), -0.5 or -1. Negative values pick sharper detail levels (more shimmer on fine patterns). Applies at once. |
-| `TOD_ASPECT` | Ultrawide (a wider view, since 1.2.1), off by default (16:9); also F1 > Video > Aspect ratio: `21:9`, `32:9`, `43:18`, `<w>:<h>`, a ratio (1.2 to 4) or `auto`. See [Features](FEATURES.md#experimental-options-off-by-default). Read at start-up only. |
+| `TOD_ASPECT` | Ultrawide (a wider view, since 1.2.1), off by default (16:9); also F1 > Video > Aspect ratio: `21:9`, `32:9`, `43:18`, `<w>:<h>`, a ratio (1.2 to 4) or `auto`. See [Features](FEATURES.md#experimental-options-off-by-default). Applies at once. |
 | `TOD_PROMPTS` | Button icons: `auto` (follows the last used device), `ps3`, `ps4`, `ps5`, `xbox`, `switch`, `keyboard`. |
 | `TOD_ARMOR_LOOK` | 1.2.1: `hidden` = Ratchet keeps his normal suit whatever armor is equipped (the armor still protects him; saves are unchanged). F1 > System and Options; applies at once. |
 | `TOD_REMOVE_HELMET` | 1.2.1: `1` = Ratchet takes the armor's helmet off and shows his face (the armor stays and still protects him). F1 > System and Options; applies at once. |
@@ -56,6 +56,7 @@ borderless window, VSync on, 60 fps target, English.
 | `RSX_FSR` | 2.0.0, default 1. Upscaling method: 0 = bilinear, 1 = FSR 1, 2 = FSR 2 (more detail, may leave faint trails behind moving characters). Only used with `RSX_UPSCALE`. Applies at once. |
 | `TOD_FOV` | 2.0.0, off by default. Values: 5, 10, 15, 20. Wider field of view while playing, in degrees; cutscenes do not change. Applies at once. |
 | `TOD_FREECAM` | 2.0.0, off by default. Values: 1. Free camera and photo mode on F6: Space stops the world, the wheel zooms, Z and X tilt, R resets, F9 saves a PNG in `screenshots`. Applies at once. |
+| `TOD_MOUSE` | `1` = the mouse turns the camera, off by default. Also F1 > Controls. |
 | `TOD_MOUSE_DIRECT` | 2.0.0, off by default. Values: 1. The camera turns exactly as far as the mouse moves. Needs `TOD_MOUSE = 1`. |
 | `TOD_MOUSE_SENS`, `TOD_MOUSE_INVERT_Y` | Mouse sensitivity (1 = default, 2 = twice as fast) and inverted vertical axis (`1`). Both need `TOD_MOUSE = 1`. |
 | `TOD_DISCORD` | Discord Rich Presence, on by default; `0` = off. Applies at once. |
@@ -81,7 +82,7 @@ borderless window, VSync on, 60 fps target, English.
 | `PS3_SAVEDATA_ROOT` | The folder that holds your saves. Default: `gamedata\dev_hdd0\home\00000001\savedata` next to `tod.exe`. Move or copy save folders only while the game is closed. |
 | `TOD_LOG_V2` | 1 (default) writes the detailed log `log\tod_v2_<date>.jsonl`; 0 turns it off. Press F7 in game to put a mark in it. |
 | `TOD_MINIDUMP` | 1 = a crash also writes a minidump next to `log\tod_crash.txt`. Default 0. |
-| `TOD_TELEPORT` | Experimental, for testing, off by default: 1 = F5 opens a window to teleport between levels and to play the cutscenes and movies (also in F1 > System). |
+| `TOD_TELEPORT` | Off by default: 1 = F5 opens a window to teleport between levels and to play the cutscenes and movies (also in F1 > System). |
 | `PS3_VFS_ROOT` | Where the installed game is, if you moved the `game\disc` folder to another drive (for example `D:\Games\ToD\disc`). Empty = `game\disc` next to `tod.exe`. |
 
 ## Remastered effects
@@ -135,7 +136,7 @@ falls back to what the disc contains.)
 - The game was made for 30 fps in many places. `TOD_FPS = 60` runs the game at 60 fps; above 60 the
   physics step is reduced and some effects may misbehave. Please report problems you see at 60 first.
 - **Shaders are compiled before you play.** Since 1.2.0 the download includes `shaders\pipemap.bin`, a
-  list of 1719 graphics pipelines (numbers only, nothing of the game). On the first start, or after a
+  list of 1724 graphics pipelines (numbers only, nothing of the game). On the first start, or after a
   driver update, the game builds them once with a progress window (about 25 s), so new areas no longer
   stutter the first time an effect appears. The result is kept in `cache\`. (A cache itself is not
   shipped, because it would contain the game's own shaders.) Do not delete `cache\` unless
