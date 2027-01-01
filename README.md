@@ -70,9 +70,9 @@ on 20 October 2026). The game can be played from start to finish, but the port i
 - **Weapons that did no damage** and **the freeze while loading animations** are fixed.
 - **No more `Install.bat` and `Play.bat`:** start `tod.exe`; the first time it installs the game.
   (A small `Play.bat` is still in the zip, only so that the updater of older versions accepts it.)
-- **FSR 1 and FSR 2 upscaling**, field of view, free camera with photo mode (F6), direct mouse camera, controller motion sensors,
+- **FSR 1 and FSR 2 upscaling**, field of view, free camera with photo mode (F6), direct mouse camera, Sixaxis motion controls,
   weapon change with the D-pad, subtitles without the dark box, enemy waves, Mr. Zurkon as a weapon: all
-  off by default. The motion sensors were tried with a DualSense only.
+  off by default. Sixaxis was tried with a DualSense only.
 - **Boss fights and loadout** in F1: fight a boss again with the armor, health and weapons you pick. The game
   does not save while a picked loadout is on. **F5** (teleport, off by default) also plays 69 cutscenes and movies.
 - **Older processors:** on a CPU without AVX2 the game picks a compatible executable by itself.

@@ -82,9 +82,10 @@ Recommended at 4K with these effects on: MSAA x4, above all on a graphics card w
 - Subtitles without the dark box.
 - Enemy waves.
 - Boss fights replayed from the F1 page, and a loadout tab (armour, weapons and levels).
-- Nanoswarmer without the long wait between swarms; stronger Buzz Blades (1.5x damage, 300 ammo).
+- Nanoswarmer without the long wait between swarms.
+- Stronger Buzz Blades (1.5x damage, 300 ammo).
 - Direct mouse camera (#22): the mouse turns the camera itself instead of acting as a stick. Aiming views may not be covered.
-- Controller motion sensors (#38), for controllers that have them (tried with a DualSense over Bluetooth).
+- Sixaxis motion controls (#38): tilt the controller as on the PS3, for controllers that have them (tried with a DualSense over Bluetooth).
 - Mr. Zurkon as a weapon, sold in the shop.
 - The F1 cheats and options also in the game's menus (creating, renaming and deleting your own fights stays in F1).
 - Teleport window (F5) with pictures, and a selector for 69 cutscenes and movies. Pictures are made on your PC as you visit.
