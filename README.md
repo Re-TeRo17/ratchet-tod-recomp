@@ -63,10 +63,10 @@ on 20 October 2026). The game can be played from start to finish, but the port i
 
 ## What's new in 2.0.0
 
-- **Remastered effects**, a new page in the options menu and in F1, everything off by default and applied
-  at once: metal, water, ice and glass, fire, sparks, smoke, foliage, stone and cloth, eyes, sky, snow and
-  rain, reflections on shiny floors, light shafts, contact shadows, depth of field, motion blur, film
-  grain. They cost graphics card time.
+- **26 remastered effects**, a new page in the options menu and in F1, everything off by default and applied
+  at once: metal, water, ice and glass, floor reflections, stone and cloth, fur, eyes, foliage, fire, smoke,
+  sparks, heat haze, sky, snow and rain, bounced light, light shafts, contact shadows, depth of field, motion
+  blur, film grain and more. Each one is explained in the [changelog](CHANGELOG.md). They cost graphics card time.
 - **Weapons that did no damage** and **the freeze while loading animations** are fixed.
 - **No more `Install.bat` and `Play.bat`:** start `tod.exe`; the first time it installs the game.
   (A small `Play.bat` is still in the zip, only so that the updater of older versions accepts it.)
