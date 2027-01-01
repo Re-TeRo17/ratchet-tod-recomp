@@ -15,7 +15,7 @@
 
 Edit `tod.ini` (every line is explained inside), or press **F1** in the game (on a controller: hold
 **SELECT** for two seconds) to open the settings page (tabs): **Video** (internal resolution, window mode and size, VSync, FPS
-limit, anti-aliasing, anisotropic filtering, texture sharpness, shadow and bloom resolution, FPS
+limit, aspect ratio, anti-aliasing, anisotropic filtering, texture sharpness, shadow and bloom resolution, FPS
 counter, upscaling, field of view), **Remastered**, **System** (the
 **game language**, button prompts, saves folder, update check, DualSense and Xbox trigger options, the
 teleport window), **Cheats**, **Loadout**, **Boss fights**, **Controls** (keyboard and mouse bindings, mouse camera),
@@ -55,7 +55,7 @@ borderless window, VSync on, 60 fps target, English.
 | `RSX_UPSCALE` | 2.0.0, off by default. Values: 1.3, 1.5, 2. Upscaling: the 3D scene is drawn smaller by this factor, then enlarged. Applies at once. |
 | `RSX_FSR` | 2.0.0, default 1. Upscaling method: 0 = bilinear, 1 = FSR 1, 2 = FSR 2 (more detail, may leave faint trails behind moving characters). Only used with `RSX_UPSCALE`. Applies at once. |
 | `TOD_FOV` | 2.0.0, off by default. Values: 5, 10, 15, 20. Wider field of view while playing, in degrees; cutscenes do not change. Applies at once. |
-| `TOD_FREECAM` | 2.0.0, off by default. Values: 1. Free camera and photo mode on F6: Space stops the world, the wheel zooms, Z and X tilt, R resets, F9 saves a PNG in `screenshots`. Applies at once. |
+| `TOD_FREECAM` | 2.0.0, off by default. Values: 1. Free camera and photo mode on F6: Space stops the world, the wheel zooms, Z and X tilt, R resets, F9 saves a PNG in `screenshots`. Applies at once; the F11 effect viewer needs a restart. |
 | `TOD_MOUSE` | `1` = the mouse turns the camera, off by default. Also F1 > Controls. |
 | `TOD_MOUSE_DIRECT` | 2.0.0, off by default. Values: 1. The camera turns exactly as far as the mouse moves. Needs `TOD_MOUSE = 1`. |
 | `TOD_MOUSE_SENS`, `TOD_MOUSE_INVERT_Y` | Mouse sensitivity (1 = default, 2 = twice as fast) and inverted vertical axis (`1`). Both need `TOD_MOUSE = 1`. |

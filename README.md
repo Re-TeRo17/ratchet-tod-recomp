@@ -130,8 +130,8 @@ on 20 October 2026). The whole game has been played from start to finish on 1.3.
   game's 1280x720 (1080p, 1440p, 4K and beyond), with MSAA or FXAA and 16x anisotropic filtering. The
   PS3 game draws its 3D scene at 960x704 and stretches it; here it is not stretched, so 4K is sharp.
 - **A 60 fps target** (the original runs at 30 fps in many places). On a Ryzen 5 3600 + RTX 3070 at 4K
-  with MSAA x4, 2.0.0 averaged about 59 fps over 23 minutes of play on nine levels, with some remastered
-  effects on, and 55 to 58 fps in our crowded test fights on Rykan V with all of them on. Details:
+  with MSAA x4, 2.0.0 averaged about 59 fps over 23 minutes of play on eight levels,
+  and 55 to 58 fps in our crowded test fights on Rykan V with all the remastered effects on. Details:
   [Features: Performance](docs/FEATURES.md#performance).
 - **Character ground shadows**, which early builds of the port did not show.
 - **26 optional remastered effects** (off by default): metal, water, ice, fire, sky, foliage and more.
@@ -203,7 +203,7 @@ then downscaled, captioned and saved as JPEG for this page.</sub>
 
 <table>
   <tr>
-    <td width="50%"><a href="https://www.youtube.com/watch?v=9Zxq7EdYPfs"><img src="https://img.youtube.com/vi/9Zxq7EdYPfs/hqdefault.jpg" alt="Ratchet & Clank Tools of Destruction on PC with ray tracing in 4K (video)"></a><br><sub><b>4K with ray tracing</b> - RTX 5080 + Ryzen 7 9800X3D, by ANGEL4EVA</sub></td>
+    <td width="50%"><a href="https://www.youtube.com/watch?v=9Zxq7EdYPfs"><img src="https://img.youtube.com/vi/9Zxq7EdYPfs/hqdefault.jpg" alt="Ratchet & Clank Tools of Destruction on PC with ray tracing in 4K (video)"></a><br><sub><b>4K with ray tracing</b> (1.x; that option is gone in 2.0.0) - RTX 5080 + Ryzen 7 9800X3D, by ANGEL4EVA</sub></td>
     <td width="50%"><a href="https://www.youtube.com/watch?v=scb1zhBkfrg"><img src="https://img.youtube.com/vi/scb1zhBkfrg/hqdefault.jpg" alt="Ratchet & Clank Future: Tools of Destruction PC Recomp on an RTX 3070 (video)"></a><br><sub><b>On an RTX 3070</b> - by danxo</sub></td>
   </tr>
   <tr>
@@ -376,7 +376,7 @@ changed in **F1 > Controls** (Enter or click a row, then press the new key), and
 | Start / Select | `Enter` / `Tab` |
 | Settings page | `F1` (controller: hold Select for 2 s) |
 | Free camera and photo mode | `F6`, if switched on in F1. `W` `A` `S` `D` to move, `Q` / `E` up / down, mouse or right stick to look, `Shift` faster; `Space` stops the world, the wheel zooms, `Z` / `X` tilt, `R` resets, `F9` saves a PNG in `screenshots` |
-| Effect viewer | `F11`, with the free camera switched on: stops the world and tunes the active effects |
+| Effect viewer | `F11`, with the free camera switched on (restart the game once after switching it on): stops the world and tunes the active effects |
 | Detailed log mark | `F7`: puts a mark in `log\tod_v2_*.jsonl` at the moment something goes wrong |
 | Teleport, cutscenes and movies | `F5`, if switched on in F1 > System |
 | Quit | the window's close button, `Alt+F4` or `Shift+Esc` (`Esc` alone does not quit) |
@@ -387,7 +387,7 @@ changed in **F1 > Controls** (Enter or click a row, then press the new key), and
 |---|---|
 | Boot, menus, saving and loading | Works |
 | Playing through the planets | Works. The whole game has been played from start to finish on 1.3.0 |
-| Frame rate | 60 fps in most places. At 4K with MSAA x4 on an RTX 3070 / Ryzen 5 3600: about 59 fps on average over 23 minutes and nine levels; lower in the busiest fights |
+| Frame rate | 60 fps in most places. At 4K with MSAA x4 on an RTX 3070 / Ryzen 5 3600: about 59 fps on average over 23 minutes and eight levels; lower in the busiest fights |
 | Graphics | Direct3D 12 renderer, any internal resolution, MSAA/FXAA, anisotropic filtering, optional remastered effects (Direct3D 12 only). A Vulkan renderer exists but is experimental (`RSX_BACKEND = vulkan`) |
 | Audio and music | Works. Low-latency output is off by default for stability |
 | Cutscenes / movies | Play (the game's own video decoder) |

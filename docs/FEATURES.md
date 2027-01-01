@@ -21,7 +21,7 @@
 - Optional **remastered effects** (2.0.0, off by default): water, ice, metal, fire, sparks, foliage, sky,
   materials, light and camera effects. See [Settings](SETTINGS.md#remastered-effects).
 - Optional FSR 1 or FSR 2 upscaling and a wider field of view (2.0.0).
-- Free camera and photo mode (F6, 2.0.0, off by default), with a viewer (F11) that tunes the active effects.
+- Free camera and photo mode (F6, 2.0.0, off by default), with a viewer (F11, after a restart) that tunes the active effects.
 - True 4K for the 3D scene: the game's 960x704 scene render is no longer stretched 4/3 in width
   (`RSX_HSTRETCH_FIX`, on by default), so Ratchet and the world are as sharp as the rest of the image.
 - Character ground shadows restored and the shadow bias reworked (polygon offset in the vertex
@@ -37,8 +37,8 @@
 - Native fast paths for two of the game's heaviest SPU jobs (skeletal animation and collision
   queries), so they run as plain native code instead of the lifted SPU version, and 17 graphics job
   modules use a round-toward-zero fast float path.
-- 2.0.0 (Ryzen 5 3600 + RTX 3070, 4K, MSAA x4): about 59 fps on average over 23 minutes of play on nine
-  levels with some remastered effects on, and 55 to 58 fps in crowded test fights on Rykan V with all of them on.
+- 2.0.0 (Ryzen 5 3600 + RTX 3070, 4K, MSAA x4): about 59 fps on average over 23 minutes of play on eight
+  levels, and 55 to 58 fps in crowded test fights on Rykan V with all of them on.
 - 2.0.0 added: video memory is reused more (fewer hitches in big fights, about 900 MB less at 4K), the
   whole executable is optimised with a profile taken from a real fight, and collision checks copy less memory.
 - Older reference numbers, from 1.2.0 (Ryzen 5 3600 + RTX 3070, 4K, MSAA x8). Each one is an automated

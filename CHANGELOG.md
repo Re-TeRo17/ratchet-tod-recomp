@@ -77,7 +77,7 @@ Recommended at 4K with these effects on: MSAA x4, above all on a graphics card w
     - **Film grain:** a fine grain over the game and the movies, in three strengths.
     - **Sharpening:** fine details stand out more.
     - **Sharper movies (FSR 1):** the full-screen movies are enlarged with AMD FSR 1.
-- Live effect viewer: with the free camera on, F11 stops the world, orbits the camera and tunes the active effects.
+- Live effect viewer: with the free camera on (restart once after switching it on), F11 stops the world, orbits the camera and tunes the active effects.
 - FSR 1 and FSR 2 upscaling (#4).
 - Free camera and photo mode on F6 (#43): stop the world, zoom, tilt, save a PNG with F9.
 - Wider field of view while playing.
