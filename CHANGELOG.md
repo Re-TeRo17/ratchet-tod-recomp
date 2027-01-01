@@ -88,21 +88,10 @@ Recommended at 4K with these effects on: MSAA x4, above all on a graphics card w
 - The F1 cheats and options also in the game's menus (creating, renaming and deleting your own fights stays in F1).
 - Teleport window (F5) with pictures, and a selector for 69 cutscenes and movies. Pictures are made on your PC as you visit.
 
-### Known bugs
-Not fixed, because we could not reproduce them. A log helps (`log\tod.log`, plus the planet and what you were doing):
-- A crash in the Clank section on Fastoon (#40).
-- Walking bird enemies on Fastoon that may take no explosion damage (#46).
-- Sound that crackles in heavy fights (#2, #44, #45). Raising `AUDIO_LATENCY_MS` in `tod.ini`, for example to 48, may help.
-- Some screens in levels may flicker now and then.
-- Plants that disappear, reported by one player.
-- In borderless window mode the game got stuck twice while starting, out of a very large number of starts; the cause is unknown. If it happens, close it and start it again.
-
-Still open:
+### Known limits
 - The game's own dynamic difficulty (`TOD_DIFF_LOCK = 0`) climbs too fast. By default the difficulty stays at the level you pick.
 - The smoke of Clank's rocket boost can appear late the first time.
 - The on-screen combat log is a beta.
-
-### Known limits
 - The new graphics effects cost graphics card time.
 - Better fur does not show while armour or a helmet is worn.
 - Far from Ratchet the free camera shows missing parts of the level: the game does not draw them.

@@ -392,11 +392,6 @@ changed in **F1 > Controls** (Enter or click a row, then press the new key), and
 A few rough edges remain. If you run into something that is not here,
 please [report it](#reporting-bugs).
 
-- **Reported, but never reproduced here** (a log helps: `log\tod.log`, plus the planet and what you were doing):
-  a crash in the Clank section on Fastoon (#40); walking bird enemies on Fastoon that may take no explosion
-  damage (#46); some screens in levels that may flicker; plants that disappear.
-- **Borderless window:** the game got stuck twice while starting, out of a very large number of starts. The
-  cause is unknown. If it happens, close it and start it again.
 - **The game does not start, or closes while it starts:** on one player's PC the cause was Windows' Control Flow
   Guard, and turning it off for `tod.exe` only (Windows Security > App & browser control > Exploit protection >
   Program settings) solved it (#5). Not reproduced here; try it only if nothing else helps.
