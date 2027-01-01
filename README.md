@@ -19,7 +19,7 @@ Direct3D 12, up to 4K and 60 fps.
 [![Get it on RecompLauncher](https://recomplauncher.com/assets/press/launcher/badge-dark.svg)](https://recomplauncher.com/game/ratchet-tod-recomp)
 [![Verified developer on RecompStore](https://recompstore.com/assets/press/verified-dark.svg)](https://recompstore.com/dev/re-tero17)
 
-<img src="docs/screenshots/01_metropolis_kerwan.jpg" alt="Metropolis, Kerwan, running natively on PC at 4K" width="100%">
+<img src="docs/screenshots/00_version_2.jpg" alt="Version 2.0.0: Kerchu City, running natively on PC at 4K with the remastered effects on" width="100%">
 
 <a href="https://github.com/Re-TeRo17/ratchet-tod-recomp/releases"><img src="docs/images/nav_download.png" alt="Download" width="250"></a>
 <a href="#installing"><img src="docs/images/nav_install.png" alt="Install" width="250"></a>
@@ -69,6 +69,7 @@ on 20 October 2026). The game can be played from start to finish, but the port i
   grain. They cost graphics card time.
 - **Weapons that did no damage** and **the freeze while loading animations** are fixed.
 - **No more `Install.bat` and `Play.bat`:** start `tod.exe`; the first time it installs the game.
+  (A small `Play.bat` is still in the zip, only so that the updater of older versions accepts it.)
 - **FSR 1 and FSR 2 upscaling**, field of view, free camera with photo mode (F6), direct mouse camera, controller motion sensors,
   weapon change with the D-pad, subtitles without the dark box, enemy waves, Mr. Zurkon as a weapon: all
   off by default. The motion sensors were tried with a DualSense only.
@@ -163,21 +164,29 @@ numbers), audio and video, input, saves, mods folder.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/01_metropolis_kerwan.jpg" alt="Metropolis (Kerwan)"><br><sub><b>Metropolis (Kerwan)</b> - the opening city, under attack</sub></td>
-    <td width="50%"><img src="docs/screenshots/02_meridian_city.jpg" alt="Meridian City"><br><sub><b>Meridian City</b> - meteors over the capital</sub></td>
+    <td width="50%"><img src="docs/screenshots/01_metropolis.jpg" alt="Metropolis (Kerwan): 4K and beyond, with MSAA"><br><sub><b>Metropolis (Kerwan)</b> - 4K and beyond, with MSAA</sub></td>
+    <td width="50%"><img src="docs/screenshots/02_ratchet.jpg" alt="Ratchet: better fur, eyes and metal"><br><sub><b>Ratchet</b> - better fur, eyes and metal</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/03_arena_imperial_fight_fest.jpg" alt="Imperial Fight Fest"><br><sub><b>Imperial Fight Fest</b> - close combat in the arena</sub></td>
-    <td width="50%"><img src="docs/screenshots/04_rykan_v.jpg" alt="Rykan V"><br><sub><b>Rykan V</b> - the planet's fiery depths</sub></td>
+    <td width="50%"><img src="docs/screenshots/03_cobalia_water.jpg" alt="Cobalia: water that reflects the scene"><br><sub><b>Cobalia</b> - water that reflects the scene</sub></td>
+    <td width="50%"><img src="docs/screenshots/04_iris_ice.jpg" alt="Iris: snow and ice"><br><sub><b>Iris</b> - snow and ice</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/05_space_combat.jpg" alt="Space combat"><br><sub><b>Space combat</b> - a ringed gas giant and nebula</sub></td>
-    <td width="50%"><img src="docs/screenshots/06_kerchu_city.jpg" alt="Kerchu City"><br><sub><b>Kerchu City</b> - the pirate-raided city under fire</sub></td>
+    <td width="50%"><img src="docs/screenshots/05_imperial_rain.jpg" alt="Imperial Fight Fest: heavier rain"><br><sub><b>Imperial Fight Fest</b> - heavier rain</sub></td>
+    <td width="50%"><img src="docs/screenshots/06_meridian_floors.jpg" alt="Meridian City: glass and shiny floors"><br><sub><b>Meridian City</b> - glass and shiny floors</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/07_rykan_lava.jpg" alt="Rykan V: lava and fire"><br><sub><b>Rykan V</b> - lava and fire</sub></td>
+    <td width="50%"><img src="docs/screenshots/08_sargasso_foliage.jpg" alt="Sargasso: foliage that moves"><br><sub><b>Sargasso</b> - foliage that moves</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/09_rykan_waves.jpg" alt="Rykan V: enemy waves"><br><sub><b>Rykan V</b> - enemy waves</sub></td>
+    <td width="50%"><img src="docs/screenshots/10_stratus_photo.jpg" alt="Stratus City: taken with the free camera"><br><sub><b>Stratus City</b> - taken with the free camera</sub></td>
   </tr>
 </table>
 
-<sub>Captured at 3840x2160 internal 4K (RSX_SCALE=3), MSAA x8, 16x anisotropic filtering, then
-downscaled and saved as JPEG for this page.</sub>
+<sub>Taken in 2.0.0 in 4K with MSAA x4, the free camera and the optional remastered effects on (they are off by default),
+then downscaled, captioned and saved as JPEG for this page.</sub>
 
 ### Videos
 
@@ -392,6 +401,9 @@ please [report it](#reporting-bugs).
   damage (#46); some screens in levels that may flicker; plants that disappear.
 - **Borderless window:** the game got stuck twice while starting, out of a very large number of starts. The
   cause is unknown. If it happens, close it and start it again.
+- **The game does not start, or closes while it starts:** on one player's PC the cause was Windows' Control Flow
+  Guard, and turning it off for `tod.exe` only (Windows Security > App & browser control > Exploit protection >
+  Program settings) solved it (#5). Not reproduced here; try it only if nothing else helps.
 - **Video memory:** if other programs use a lot of the GPU's memory, Windows gives the game less, and a
   short stutter can happen when a heavy scene starts.
 - **The port's own windows** (F1, F5, yes/no boxes, save list) have no sounds.

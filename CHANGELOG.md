@@ -16,7 +16,7 @@ The last planned version of the port.
 - The game could stop forever when leaving Cobalia with the teleport menu.
 
 ### Changed
-- No more `Install.bat` / `Play.bat`: start `tod.exe`. It installs on the first run and writes `log\tod.log`.
+- No more `Install.bat` / `Play.bat`: start `tod.exe`. It installs on the first run and writes `log\tod.log`. (A small `Play.bat` is still in the zip, only so that the updater of older versions accepts it.)
 - The zip no longer contains `tod.ini`, so unpacking over an old folder keeps your settings.
 - Most settings now apply at once; the game language still needs a restart.
 - The game threads get more stack space, after a report of "ran out of stack space" (#47). We can't confirm that it fixes that crash.
