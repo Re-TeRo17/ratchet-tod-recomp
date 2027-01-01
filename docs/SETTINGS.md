@@ -5,6 +5,7 @@
 [Back to the README](../README.md) | [Features](FEATURES.md)
 
 - [Settings](#settings) (all the `tod.ini` keys)
+- [Remastered effects](#remastered-effects)
 - [Language](#language)
 - [Frame rate and shader stutter](#frame-rate-and-shader-stutter)
 - [Installer, updates and moving the game folder](#installer-updates-and-moving-the-game-folder)
@@ -15,11 +16,11 @@
 Edit `tod.ini` (every line is explained inside), or press **F1** in the game (on a controller: hold
 **SELECT** for two seconds) to open the settings page (tabs): **Video** (internal resolution, window mode and size, VSync, FPS
 limit, anti-aliasing, anisotropic filtering, texture sharpness, shadow and bloom resolution, FPS
-counter, ray-traced ambient occlusion and screen-space reflections, both experimental), **System** (the
+counter, upscaling, field of view), **Remastered effects**, **System** (the
 **game language**, button prompts, saves folder, update check, DualSense and Xbox trigger options, the
 experimental teleport menu), **Cheats**, **Controls** (keyboard and mouse bindings, mouse camera),
 **Coming soon** (greyed placeholders) and **Credits**. "Apply and save"
-writes `tod.ini`; some rows apply at once, others ("requires restart") at the next start.
+writes `tod.ini`; everything applies at once, except the language (at the next start).
 
 Defaults of this release: 1080p internal resolution (`RSX_SCALE = 1.5`), MSAA x4, anisotropic x16,
 borderless window, VSync on, 60 fps target, English.
@@ -33,26 +34,39 @@ borderless window, VSync on, 60 fps target, English.
 | `RSX_VSYNC` | 1 = sync to the monitor (default), 0 = off. |
 | `TOD_FPS` | A cap (10 to 1000: 30, 60, 120...) or `lock60`. Above 60 VSync is switched off by itself (unless `RSX_VSYNC` is set) and the physics uses a smaller time step. 60 is what the port is tuned for. |
 | `TOD_FPS_COUNTER` | 0 = off, 1 = FPS, 2 = detailed (FPS, frame time, 1% low of the last 5 s, GPU and CPU load, video memory). |
-| `RT_AO`, `RT_AO_QUALITY` | Experimental, optional ray-traced ambient occlusion (DXR 1.1 GPU), off by default; quality 0 (low), 1 (medium, default) or 2 (high). |
-| `RSX_SSR` | Experimental, optional screen-space reflections, off by default (costs a lot at 4K). |
-| `RSX_SHADOW_SCALE` | Resolution multiplier of the per-object shadow maps, on top of the internal resolution: 1, 2 (default, "High") or 4. F1 > Video; applies at the next start. |
-| `RSX_BLOOM_SCALE` | The same for the bloom blur chain: 1, 2 (default) or 4. Applies at the next start. |
-| `RSX_TEX_LOD_BIAS` | Texture sharpness: 0 (default), -0.5 or -1. Negative values pick sharper detail levels (more shimmer on fine patterns). Applies at the next start. |
+| `RSX_SHADOW_SCALE` | Resolution multiplier of the per-object shadow maps, on top of the internal resolution: 1, 2 (default, "High") or 4. F1 > Video; applies at once. |
+| `RSX_BLOOM_SCALE` | The same for the bloom blur chain: 1, 2 (default) or 4. Applies at once. |
+| `RSX_TEX_LOD_BIAS` | Texture sharpness: 0 (default), -0.5 or -1. Negative values pick sharper detail levels (more shimmer on fine patterns). Applies at once. |
 | `TOD_ASPECT` | Ultrawide (a wider view, since 1.2.1), off by default (16:9); also F1 > Video > Aspect ratio: `21:9`, `32:9`, `43:18`, `<w>:<h>`, a ratio (1.2 to 4) or `auto`. See [Features](FEATURES.md#experimental-options-off-by-default). Read at start-up only. |
 | `TOD_PROMPTS` | Button icons: `auto` (follows the last used device), `ps3`, `ps4`, `ps5`, `xbox`, `switch`, `keyboard`. |
 | `TOD_ARMOR_LOOK` | 1.2.1: `hidden` = Ratchet keeps his normal suit whatever armor is equipped (the armor still protects him; saves are unchanged). F1 > System and Options; applies at once. |
 | `TOD_REMOVE_HELMET` | 1.2.1: `1` = Ratchet takes the armor's helmet off and shows his face (the armor stays and still protects him). F1 > System and Options; applies at once. |
 | `TOD_DIFFICULTY` | 1.3.0: `story`, `easy`, `medium` (default), `hard` or `extreme`. Options > GAME OPTIONS > DIFFICULTY; applies at once. Used while `TOD_DIFF_LOCK` is on. |
-| `TOD_DIFF_LOCK` | 1.3.0: `1` (default) = the game's dynamic difficulty is held at the `TOD_DIFFICULTY` level; `0` = the game's own dynamic difficulty (it climbs to the hardest level too fast in this port; a fix is planned). Applies at once. |
+| `TOD_DIFF_LOCK` | 1.3.0: `1` (default) = the game's dynamic difficulty is held at the `TOD_DIFFICULTY` level; `0` = the game's own dynamic difficulty (it climbs to the hardest level too fast in this port; not fixed). Applies at once. |
 | `TOD_DECRYPT_FPS` | 1.3.0 ([#30](https://github.com/Re-TeRo17/ratchet-tod-recomp/issues/30)): `1` (default) = the frame rate is held at 60 while the decrypter minigame runs, when `TOD_FPS` is above 60; `0` = off. |
 | `TOD_GAME_FONT` | 1.3.0: the game's own font in the port's menus (on by default; `0` = off). |
 | `TOD_SAVE_PICKER_OLD` | 1.3.0: `1` = the old save list instead of the new one with thumbnails and a "New save" row. |
 | `TOD_COMBAT_LOG` | 1.3.0, off by default: `2` = on-screen damage, kills and XP per weapon (`1` also writes the lines to the log). Options > GAME OPTIONS. |
 | `TOD_SHOP_ALL_WEAPONS` | 1.3.0, off by default: `1` = all weapons in every shop, `2` = the RYNO too. |
-| `TOD_BAREFOOT` | 1.3.0, off by default: `1` = Ratchet goes barefoot. Applies at the next start. |
+| `TOD_BAREFOOT` | 1.3.0, off by default: `1` = Ratchet goes barefoot. Applies at once. |
 | `TOD_PAD_SWAP_R1R2`, `TOD_PAD_SWAP_L1L2` | 1.3.0, off by default ([#26](https://github.com/Re-TeRo17/ratchet-tod-recomp/issues/26)): `1` = R1 and R2 (or L1 and L2) trade places on every controller. F1 > System. |
 | `TOD_UI_FULLRECT` | 1.3.0: ultrawide cutscene bars and fades at full width (on by default; `0` = off). |
 | `TOD_MENU_SYNC` | 1.3.0: the fix for the vendor and weapon menu flicker (on by default; `0` = off). |
+| `RSX_UPSCALE` | 2.0.0, off by default. Values: 1.3, 1.5, 2. Upscaling: the 3D scene is drawn smaller by this factor, then enlarged. Applies at once. |
+| `RSX_FSR` | 2.0.0, default 1. Upscaling method: 0 = bilinear, 1 = FSR 1, 2 = FSR 2 (more detail, may leave faint trails behind moving characters). Only used with `RSX_UPSCALE`. Applies at once. |
+| `TOD_FOV` | 2.0.0, off by default. Values: 5, 10, 15, 20. Wider field of view while playing, in degrees; cutscenes do not change. Applies at once. |
+| `TOD_FREECAM` | 2.0.0, off by default. Values: 1. Free camera and photo mode on F6: Space stops the world, the wheel zooms, Z and X tilt, R resets, F9 saves a PNG in `screenshots`. Applies at once. |
+| `TOD_MOUSE_DIRECT` | 2.0.0, off by default. Values: 1. The camera turns exactly as far as the mouse moves. Needs `TOD_MOUSE = 1`. |
+| `TOD_MOUSE_SENS`, `TOD_MOUSE_INVERT_Y` | Mouse sensitivity (1 = default, 2 = twice as fast) and inverted vertical axis (`1`). Both need `TOD_MOUSE = 1`. |
+| `TOD_DISCORD` | Discord Rich Presence, on by default; `0` = off. Applies at once. |
+| `PPU_AUDIO_BOOST` | Higher priority for the audio threads, on by default; `0` = off. Applies at once. |
+| `PAD_MOTION` | 2.0.0, off by default. Values: 1. Motion sensors of the controller. Applies at once. |
+| `TOD_DPAD_WEAPONS` | 2.0.0, off by default. Values: 1. D-pad left and right change weapon. |
+| `TOD_WAVES` | 2.0.0, off by default. Waves of the level's own enemies appear around Ratchet: 1 = small, 2 = medium, 3 = large. Applies at once. |
+| `TOD_ZURKON_WEAPON` | 2.0.0, off by default. Values: 1. Mr. Zurkon becomes a weapon, sold in the shop, with ammo and upgrades. |
+| `TOD_NANO_NOWAIT` | 2.0.0, off by default. Values: 1. Nanoswarmer without the long wait between swarms. |
+| `TOD_BUZZ_BOOST` | 2.0.0, off by default. Values: 1. Stronger Buzz Blades: 1.5x damage, 300 ammo. |
+| `TOD_SUBTITLE_BOX` | 2.0.0: `0` = subtitles without the dark box. |
 | `PS3_LANG` | Game language, see below. |
 | `AUDIO_LATENCY_MS`, `AUDIO_LOWLAT` | Audio safety margin (default 32 ms) and the experimental low-latency output (default off, the stable choice). |
 | `TOD_SAVE_PICKER` | 1.1: the save slot list when saving and loading (on by default; 0 = off). |
@@ -67,8 +81,45 @@ borderless window, VSync on, 60 fps target, English.
 | `PS3_SAVEDATA_ROOT` | The folder that holds your saves. Default: `gamedata\dev_hdd0\home\00000001\savedata` next to `tod.exe`. Move or copy save folders only while the game is closed. |
 | `TOD_LOG_V2` | 1 (default) writes the detailed log `log\tod_v2_<date>.jsonl`; 0 turns it off. Press F7 in game to put a mark in it. |
 | `TOD_MINIDUMP` | 1 = a crash also writes a minidump next to `log\tod_crash.txt`. Default 0. |
-| `TOD_TELEPORT` | Experimental, for testing, off by default: 1 = F5 opens a menu to teleport between levels (also in F1 > System). |
+| `TOD_TELEPORT` | Experimental, for testing, off by default: 1 = F5 opens a window to teleport between levels and to play the cutscenes and movies (also in F1 > System). |
 | `PS3_VFS_ROOT` | Where the installed game is, if you moved the `game\disc` folder to another drive (for example `D:\Games\ToD\disc`). Empty = `game\disc` next to `tod.exe`. |
+
+## Remastered effects
+
+New in 2.0.0. All of them are off by default and need Direct3D 12. Turn them on in the game's options menu
+(REMASTERED EFFECTS) or in F1; they apply at once. `1` = on, higher values = stronger. They cost graphics
+card time, so turn on a few at a time.
+
+| Key | Values | What it does |
+|---|---|---|
+| `RSX_WATER_FX` | 1, 2 | Better water and lava: waves, refraction, reflections, foam. |
+| `RSX_FLOOR_REFL` | 1, 2 | Reflections on shiny floors. |
+| `RSX_ICE_FX` | 1, 2 | Better ice and glass. |
+| `RSX_METAL_FX` | 1, 2 | Metal reflects the scene: Clank, the wrench, armor parts, some level metal. |
+| `RSX_MATERIAL_FX` | 1, 2 | More relief on stone, wood, cloth and leather. |
+| `RSX_VEG_FX` | 1, 2 | Better foliage: light through the leaves, movement. |
+| `RSX_FUR` | 1, 2 | Better fur for Ratchet. |
+| `RSX_EYE_FX` | 1, 2 | Better eyes. |
+| `RSX_SKY_FX` | 1, 2 | Better sky, with moving clouds. |
+| `RSX_WEATHER_FX` | 1, 2 | Better snow and rain. |
+| `RSX_FX_PLUS` | 1, 2 | Better smoke, fire, explosions and shots. |
+| `RSX_SPARKS_FX` | 1, 2 | Better sparks and particles. |
+| `RSX_LIGHTS` | 1, 2 | Fire and lasers light what is around them. |
+| `RSX_HEAT` | 1, 2 | Heat haze. |
+| `RSX_GI` | 1, 2 | Bounced light. |
+| `RSX_CONTACT_SHADOWS` | 1, 2 | Small shadows where things touch. |
+| `RSX_LIGHT_SHAFTS` | 1, 2 | Light shafts. |
+| `RSX_DOF` | 1, 2 | Depth of field. |
+| `RSX_MOTION_BLUR` | 1, 2 | Blur when the camera turns. |
+| `RSX_AUTO_EXPOSURE` | 1 | Brightness adapts to the scene. |
+| `RSX_VIGNETTE` | 1 | Slightly darker corners. |
+| `RSX_CHROMATIC` | 1, 2 | Chromatic aberration. |
+| `RSX_LENS_FLARE` | 1, 2 | Lens flares. |
+| `RSX_SHARPEN` | 1, 2 | Sharpening. |
+| `RSX_GRAIN` | 1, 2, 3 | Film grain, movies included. |
+| `RSX_MOVIE_FSR` | 1 | Sharper full-screen movies (FSR 1, Direct3D 12). |
+
+`RT_AO`, `RT_AO_QUALITY` and `RSX_SSR` (the old experimental options) are gone. Old lines in `tod.ini` do no harm.
 
 ## Language
 
@@ -102,8 +153,8 @@ The game tells you on the title screen and in F1 > System > Updates when a newer
 game (`game\disc`) on another drive: close the game, move the `game\disc` folder there and write its
 new path in `tod.ini`, for example `PS3_VFS_ROOT = D:\Games\ToD\disc`.
 
-Command-line equivalent of the installer: `tod_setup.exe --install --base <folder> <iso or disc folder>`
-(and `tod_setup.exe --check <file>` to see what the installer makes of a file).
+Command-line equivalent of the installer: `tod.exe --install --base <folder> <iso or disc folder>`
+(and `tod.exe --check <file>` to see what the installer makes of a file).
 
 <sub><a href="#top">back to top</a></sub>
 
@@ -111,7 +162,7 @@ Command-line equivalent of the installer: `tod_setup.exe --install --base <folde
 
 ```
 tod.exe, SDL2.dll, z.dll   the port (released with this download)
-tod_setup.exe              the installer (Install.bat starts it); Play.bat, Update.bat, tools\*.ps1: the scripts
+tod_v2.exe                 the same port for processors without AVX2: tod.exe starts it by itself
 shaders\pipemap.bin        the map of graphics pipelines built before you play (from the download)
 tod.default.ini            the default settings (from the download)
 tod.ini                    your settings, made from tod.default.ini at the first start (also written by F1)
@@ -120,7 +171,7 @@ elf\EBOOT.ELF              the decrypted game executable                  <- fro
 cache\                     shader cache: built on the first start and added to while you play
 gamedata\                  your saves
 mods\                      optional, yours: files the game reads instead of its own (see FEATURES.md)
-log\tod.log                the log of the last run (Play.bat), tod.previous.log the one before;
+log\tod.log                the log of the last run, tod.previous.log the one before;
                            tod_v2_<date>.jsonl the detailed log, tod_crash.txt the crash report (if any)
 ```
 

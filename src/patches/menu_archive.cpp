@@ -342,17 +342,17 @@ extern "C" void tod_menu_archive_ensure(const char* mods_dir)
     }
 }
 
-/* alert10: read one file of the user's own global_cached.psarc (e.g. "/built/fonts/test/font1/font.dat"), nothing is copied
- * anywhere. *data is malloc'ed (free it). Returns 1 on success, 0 when the archive or the entry is not there. */
-extern "C" int tod_game_archive_read(const char* entry, unsigned char** data, size_t* size)
+/* One file of an archive of the user's own disc; rel = the archive's path under packed/. *data is malloc'ed (free it). Returns 1 on
+ * success, 0 when the archive or the entry is not there. Nothing is copied to disk. */
+static int disc_archive_read(const fs::path& rel, const std::string& entry, unsigned char** data, size_t* size)
 {
     *data = NULL; *size = 0;
     try {
         std::error_code ec;
         const char* vr = getenv("PS3_VFS_ROOT");
         const fs::path root = (vr && *vr) ? fs::path(vr) : fs::path("game/disc");
-        fs::path src = root / "PS3_GAME" / "USRDIR" / "packed" / "game" / "global_cached.psarc";
-        if (!fs::is_regular_file(src, ec)) src = root / "USRDIR" / "packed" / "game" / "global_cached.psarc";
+        fs::path src = root / "PS3_GAME" / "USRDIR" / "packed" / rel;
+        if (!fs::is_regular_file(src, ec)) src = root / "USRDIR" / "packed" / rel;
         if (!fs::is_regular_file(src, ec)) return 0;
         Psarc s;
         s.open(src);
@@ -374,4 +374,16 @@ extern "C" int tod_game_archive_read(const char* entry, unsigned char** data, si
         }
     } catch (...) {}
     return 0;
+}
+
+/* alert10: read one file of the user's own global_cached.psarc (e.g. "/built/fonts/test/font1/font.dat"). */
+extern "C" int tod_game_archive_read(const char* entry, unsigned char** data, size_t* size)
+{
+    return disc_archive_read(fs::path("game") / "global_cached.psarc", entry, data, size);
+}
+
+/* One file of a level (e.g. "pirate base", "main.dat"). */
+extern "C" int tod_level_archive_read(const char* level, const char* file, unsigned char** data, size_t* size)
+{
+    return disc_archive_read(fs::path("levels") / level / "level_cached.psarc", std::string("/built/levels/") + level + "/" + file, data, size);
 }

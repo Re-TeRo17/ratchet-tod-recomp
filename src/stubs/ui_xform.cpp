@@ -19,6 +19,7 @@
 #include <stdlib.h>
 
 extern "C" float g_tod_ui_k;           /* src/main.cpp: 1 = off, else (16/9)/aspect */
+extern "C" void tod_freecam_hud(void);   /* tod_freecam.cpp */
 void func_00660CD8_lifted(ppu_context* ctx);
 void func_0065B468_lifted(ppu_context* ctx);
 
@@ -60,6 +61,7 @@ void func_0065B468(ppu_context* ctx)
 
 void func_00660CD8(ppu_context* ctx)
 {
+    struct HudAfter { ~HudAfter() { tod_freecam_hud(); } } hud_after;   /* also after the early return */
     func_00660CD8_lifted(ctx);
     const float k = g_tod_ui_k;
     if (!(k < 0.999f && k > 0.1f)) { s_have_full = 0; return; }

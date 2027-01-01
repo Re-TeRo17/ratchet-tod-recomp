@@ -100,9 +100,14 @@
 #include <algorithm>
 #include <map>
 #include <set>
+#include <memory>
+#include <thread>
 
 #include "ppu_recomp.h"        /* ppu_context, vm_*, func_XXXXXXXX declarations */
 #include "win32_compat.h"      /* GetTickCount64, GetAsyncKeyState */
+#include "../stubs/tod_waves.h"
+#include "tod_loadout.h"
+#include "tod_fight.h"
 
 extern "C" unsigned g_tod_hero_handle;   /* src/main.cpp tod_fntrace: from set_follow_cam */
 extern "C" uint32_t g_rsx_engine_frame;                  /* rsx_draw_engine.c: present counter */
@@ -125,6 +130,13 @@ const uint32_t kEntTab_slot = kTocLua - 0x6FE4;   /* 0x898F3C, func_00276D18 */
 extern "C" uint32_t g_tod_moby_mgr, g_tod_spawn_toc, g_tod_spawn_toc2, g_tod_spawn_arg4[0x400], g_tod_inst_rec[0x400], g_tod_inst_mgr, g_tod_inst_toc;   /* combat_log.cpp spawn hooks */
 uint32_t s_tod_spawn_posoff = 0x18;   /* spawnpos=OFF: where the record keeps the position (research) */
 int s_tod_spawn_nowake = 0;   /* TOD_SPAWN_NOWAKE=1: clones stay asleep (research) */
+float s_spawn_yaw = 0;                                              /* spawn=: where the ring starts, 0 = +x */
+std::string s_guest_host;                                           /* guest=: the level he was brought to */
+uint32_t s_guest_slot, s_guest_cls, s_guest_ent, s_guest_handle;    /* guest=: where its class is, and the enemy made */
+std::atomic<bool> s_guest_asked{ false };                          /* a queued guest= still counts: not after a death, a save loaded or a level left */
+bool s_guest_bad = false;                                            /* an import failed half way: never again on top of this load of the level */
+const uint32_t kSlagVt = 0x00842128u, kSlagToc = 0x88FF38u;           /* Captain Slag: his object's vtable, the TOC of his code */
+std::atomic<int> s_guest_state{ 0 };                                /* 0 none (yet), 1 made, -1 could not be made */
 uint32_t s_xwatch[16][3], s_xwatch_n = 0;   /* foreign spawns (entity, handle, slot) for the [xwatch] log */
 double s_xwatch_t = 0;                        /* time of the last spawn= clone (xlua waits 3 s after it) */
 std::vector<std::string> s_xlua_wait;         /* xlua= commands waiting for a clone */
@@ -138,12 +150,25 @@ uint32_t g_tod_import_vsize = 0, g_tod_import_gp = 0, g_tod_import_vio = 0xFFFFF
 extern "C" { uint8_t g_tod_xslot[0x400]; uint32_t g_tod_xrange[32][2]; uint32_t g_tod_xrange_n = 0; uint16_t g_tod_xart[9][0x400]; int g_tod_xart_init = 0;
            uint32_t g_tod_xrange_src[32]; uint32_t g_tod_import_n = 0; }   /* 14/11: per import (source level) 1..8 */
 std::string g_tod_import_prefix;
+/* import=disc:LEVEL: the files come from the level's archive on the user's disc, unpacked by a thread of their own (170 MB). */
+extern "C" int tod_level_archive_read(const char* level, const char* file, unsigned char** data, size_t* size);
+struct DiscLevel { std::string level; std::map<std::string, std::vector<uint8_t>> files; std::atomic<int> state{ 0 }; };   /* 0 loading, 1 ready, -1 failed */
+std::shared_ptr<DiscLevel> g_tod_disc;
+std::map<std::string, std::pair<uint32_t, uint32_t>> g_tod_disc_mem;   /* guest memory of each file, used again by the next import of it */
+std::vector<uint32_t> g_tod_xpool; size_t g_tod_xpool_at = 0; uint32_t g_tod_xpool_left = 0;   /* 1 MB blocks of the small pieces */
+struct XLocal { uint32_t at; uint64_t hash; };
+std::vector<XLocal> g_tod_xlocal;                /* 64 KB pages of RSX local memory filled by xclass */
 std::map<uint32_t, uint32_t> g_tod_xtex_orig;   /* xclass: texture descriptor -> its original textures.dat offset (already moved) */
 std::set<uint32_t> g_tod_xsub_done;              /* xclass: submeshes already remapped (classes can share them) */
 extern "C" int32_t cellGcmMapMainMemory(uint32_t ea, uint32_t size, uint32_t* offset);
+extern "C" int32_t cellGcmAddressToOffset(uint32_t address, uint32_t* offset);
+extern "C" int (*g_rsx_level_hook)(char* out, size_t n);
+extern "C" int tod_cheat_spawn_ring(unsigned idx, unsigned n, float dist, uint32_t (*out)[2], int max);
 extern "C" uint32_t g_tod_last_spawn, g_tod_inst_list[8192][3], g_tod_inst_n, g_tod_spawn_cloning;
 extern "C" uint64_t tod_gcall_toc(void (*fn)(ppu_context*), uint32_t toc, uint64_t a0, uint64_t a1);
 extern "C" void tod_lua_enqueue(const char* chunk);
+extern "C" int tod_freecam_active(void);      /* tod_freecam.cpp: F9 takes the photo then */
+extern "C" void tod_freecam_world_go(void);
 const uint32_t kRec90_slot  = kTocLua - 0x6FE0;   /* 0x898F40, get_pos records */
 const uint32_t kG_slot      = 0x89F1B8;            /* G: +0x41C bolts, +0x420 raritanium */
 const uint32_t kInfAmmo_slot = kTocLua - 0x6B80;  /* 0x8993A0, func_00288DE8 */
@@ -240,6 +265,70 @@ uint32_t health_comp(uint32_t h, double t)
     return (h == s_hc_h && obj == s_hc_obj) ? s_hc : 0;
 }
 
+/* God mode covers EVERY hero object of the level, not the one hero_handle() picks: Cragmite has three with a health component
+ * (log wm1: 00330032, 004A0049, 012D012C), the first was protected and the hits went to another. A hero is an object with
+ * Ratchet's vtable, or one the scan below found by the hero property (Clank's vtable is learnt there). */
+struct HeroClass { uint32_t vt, hc; };   /* hc: where its health component is inside the object */
+HeroClass s_hero_vt[8] = { { 0x0084A3F8u, 0x1780 }, { 0x0084B7A0u, 0x1780 }, { 0x0084BAC8u, 0x1780 } }; int s_hero_nvt = 3;
+void hero_vt_learn(uint32_t vt, uint32_t hc)
+{
+    if (hc >= 0x8000) return;   /* not a member of the object: its place in the next object cannot be known */
+    for (int i = 0; i < s_hero_nvt; i++) if (s_hero_vt[i].vt == vt) return;
+    if (s_hero_nvt < 8) { s_hero_vt[s_hero_nvt++] = { vt, hc }; fprintf(stderr, "[cheat] hero vtable %08X, health at +%X\n", vt, hc); }
+}
+struct GodHero { uint32_t h, obj, vt, hc; };
+std::vector<GodHero> s_gods;
+/* Still the same live objects? While a level is torn down the entity table keeps the old handle after the memory was given to
+ * something else (seen in the run god_crag184: flags 4BE9F4DB), so the vtable and the health values are checked before every write. */
+bool god_live(const GodHero& g)
+{
+    const uint32_t ent = g.hc ? entity_of(g.h) : 0;
+    if (!ent || vm_read32(ent + 0x40) != g.obj || vm_read32(g.obj) != g.vt) return false;
+    const float cur = rf(g.hc + 4), mx = rf(g.hc + 8);
+    return isfinite(cur) && isfinite(mx) && mx >= 1 && mx < 1e6f && fabsf(cur) < 1e6f;   /* health above the maximum is fine: the maximum can drop */
+}
+void god_poll(double t)
+{
+    static double next = 0;
+    if (t >= next) {
+        next = t + 0.25;
+        std::vector<GodHero> now;
+        const uint32_t T = vm_read32(kEntTab_slot), base = gp(T) ? vm_read32(T) : 0, cnt = gp(base) ? vm_read32(T + 0x10) : 0;
+        for (uint32_t i = 0; gp(base) && i <= cnt && i < 0x4000; i++) {
+            const uint32_t ent = base + i * 384u, h = vm_read32(ent + 0x64), obj = vm_read32(ent + 0x40);
+            if (!h || (h & 0xFFFF) != i || !(obj >= 0x10000000u && obj < 0x40000000u && !(obj & 3))) continue;
+            const uint32_t vt = vm_read32(obj);
+            uint32_t at = 0;
+            for (int k = 0; k < s_hero_nvt; k++) if (vt == s_hero_vt[k].vt) at = s_hero_vt[k].hc;
+            if (!at) continue;
+            uint32_t hc = 0; bool known = false;
+            for (const GodHero& g : s_gods) if (g.h == h && g.obj == obj && g.vt == vt) { known = true; if (god_live(g)) hc = g.hc; }
+            if (!hc) {   /* the second time it is seen: an object just being built is left alone for one round. The component is a member of the
+                         * hero class (+0x1780 in the three known classes, six objects checked): read, not asked, no guest call while a level loads */
+                if (known) hc = obj + at;
+                if (!god_live({ h, obj, vt, hc })) hc = 0;
+                else fprintf(stderr, "[cheat] god: hero handle=%08X obj=%08X vt=%08X HC=%08X health %.0f/%.0f\n", h, obj, vt, hc, rf(hc + 4), rf(hc + 8));
+            }
+            now.push_back({ h, obj, vt, hc });
+        }
+        s_gods.swap(now);
+    }
+    for (const GodHero& g : s_gods) {
+        if (!god_live(g)) continue;
+        const uint32_t fl = vm_read32(g.hc + 0x34);
+        if (!(fl & 4)) { vm_write32(g.hc + 0x34, fl | 4); fprintf(stderr, "[cheat] god: HC=%08X flags %08X -> %08X\n", g.hc, fl, fl | 4); }
+        const float cur = rf(g.hc + 4), mx = rf(g.hc + 8);
+        if (cur < mx) wf(g.hc + 4, mx);
+    }
+}
+void god_off()
+{
+    for (const GodHero& g : s_gods) {
+        if (god_live(g)) vm_write32(g.hc + 0x34, vm_read32(g.hc + 0x34) & ~4u);
+    }
+    s_gods.clear();
+}
+
 /* Source 3: scan the entity table for the object with hero property 0xB9 (as set_follow_cam requires). Guest thread only. */
 void scan_hero(double t)
 {
@@ -251,6 +340,7 @@ void scan_hero(double t)
     if (!gp(T)) return;
     const uint32_t base = vm_read32(T), maxi = vm_read32(T + 0x10);
     if (!gp(base) || maxi > 0x4000) return;
+    if (!entity_of(s_scan_h)) s_scan_h = 0;   /* the hero of the level before: kept, it stopped the new one from being taken (Kerchu City, 25/12) */
     int cands = 0;
     for (uint32_t idx = 0; idx <= maxi; idx++) {
         const uint32_t ent = base + idx * 384u, h = vm_read32(ent + 0x64), obj = vm_read32(ent + 0x40);
@@ -259,6 +349,7 @@ void scan_hero(double t)
         const uint32_t hc = (uint32_t)gcall(func_00251F68, obj, 0x6C);
         if (cands < 8) fprintf(stderr, "[cheat] scan: candidate handle=%08X ent=%08X obj=%08X HC=%08X\n", h, ent, obj, hc);
         cands++;
+        if (gp(hc)) hero_vt_learn(vm_read32(obj), hc - obj);
         if (gp(hc) && !s_scan_h) { s_scan_h = h; fprintf(stderr, "[cheat] hero found by entity scan: handle=%08X (idx %u of %u)\n", h, idx, maxi); }
     }
 }
@@ -426,6 +517,19 @@ void cine_dump(const char* tag, int id)
  * obviate_pod,unobviate_pod,warp_volume) only forwards to it). Lua 5.0.2: lua_State +8 = top, +0xC = base, TValue = 8 bytes {tt,value}. Main L =
  * [[TOC-0x6F80]+4]. Method: lua_pushstring(L,name) (func_002506E8), temporarily point L->base at the pushed string, call the C function (args
  * 2..4 default), restore base/top. Result (bool) = slot at top-8. */
+/* The game plays a cinematic once per save: func_0027B5B8 refuses it when its bit is set in the level's mask (row + 0x14) and sets the bit
+ * when it queues it. Clears the bit, so a movie asked for by name plays again. Guest thread. */
+void cine_unsee(const std::string& name)
+{
+    if (!guest_ok() || name.empty() || name.size() >= 120) return;
+    const uint32_t buf = ((uint32_t)g_active_ctx->gpr[1] - 0x800u) & ~0xFu;
+    for (size_t i = 0; i <= name.size(); i++) vm_write8(buf + (uint32_t)i, i < name.size() ? (uint8_t)name[i] : 0);
+    const int idx = (int)(int32_t)gcall(func_0024F4D8, buf, 0);
+    const uint32_t cid = (uint32_t)gcall(func_002D1460, 0, 0), tb = vm_read32(kTocLua - 0x6FD0);
+    if (idx < 0 || idx > 31 || !gp(tb)) return;
+    const uint32_t at = tb + ((cid << 2) + 0x10000u - 31088u) + 0x14, m = vm_read32(at);
+    if (m & (1u << idx)) { vm_write32(at, m & ~(1u << idx)); fprintf(stderr, "[cine] '%s' already seen in this save: plays again\n", name.c_str()); }
+}
 bool cine_run(const std::string& name)
 {
     if (!guest_ok()) { fprintf(stderr, "[cine] not on the guest thread%c", 10); return false; }
@@ -444,6 +548,7 @@ bool cine_run(const std::string& name)
               vm_read32(tb + 0x580 + hv * 4), name.c_str(), (int)(int32_t)gcall(func_0024F4D8, buf, 0), 10); }
     { const uint32_t cid = (uint32_t)gcall(func_002D1460, 0, 0), tb6 = vm_read32(kTocLua - 0x6FD0), row = tb6 + ((cid << 2) + 0x10000u - 31088u);
       fprintf(stderr, "[cine] ctx id=%u row=%08X mask[+0x14]=%08X (tb=%08X)%c", cid, row, vm_read32(row + 0x14), tb6, 10); }
+    cine_unsee(name);
     gcall(func_002506E8, L, buf);
     vm_write32(L + 0xC, otop);
     const uint64_t r = gcall(func_002CAB78, L, 0);
@@ -485,6 +590,7 @@ bool lua_exec(const std::string& code)
     const uint32_t sc = vm_read32(kTocLua - 0x6F80), L = gp(sc) ? vm_read32(sc + 4) : 0;
     if (!gp(L)) { fprintf(stderr, "[lua] no lua_State (sc=%08X)%c", sc, 10); return false; }
     if (code.size() > 0x600) { fprintf(stderr, "[lua] chunk too long (%zu > 1536)%c", code.size(), 10); return true; }
+    { static const char k[] = "queue_cinematic(\""; const size_t n = sizeof k - 1; if (!code.compare(0, n, k)) cine_unsee(code.substr(n, code.find('"', n) - n)); }
     const uint32_t otop = vm_read32(L + 8), obase = vm_read32(L + 0xC);
     const uint32_t buf = ((uint32_t)g_active_ctx->gpr[1] - 0x900u - (uint32_t)code.size() - 16u) & ~0xFu;
     for (size_t i = 0; i <= code.size(); i++) vm_write8(buf + (uint32_t)i, i < code.size() ? (uint8_t)code[i] : 0);
@@ -523,10 +629,14 @@ int lua_exec_L(uint32_t L, const char* src, uint32_t arg_tv)
 {
     if (!gp(L) || !g_active_ctx || !src) return 0;
     const size_t n = strlen(src);
-    if (n > 0xA00) { fprintf(stderr, "[lua] exec refused: chunk of %zu bytes (max 2560)%c", n, 10); return 0; }   /* 10/11: was 1536, silent */
+    if (n > 0xE00) { fprintf(stderr, "[lua] exec refused: chunk of %zu bytes (max 3584)%c", n, 10); return 0; }   /* the pause hook is about 2450 */
     const uint32_t otop = vm_read32(L + 8), obase = vm_read32(L + 0xC);
     const uint32_t ostack = vm_read32(L + 0x1C);   /* L->stack (alert10) */
     const uint32_t oci = vm_read32(L + 0x14), obase_ci = vm_read32(L + 0x28);
+    /* 29/12: a pcall leaves L->base at the calling native's own frame, then inserts its `true` there: that native read a boolean
+     * instead of its first argument (is_weapon_available in the shop: the list stopped half way). Its slots are kept here. */
+    uint32_t frame[64]; const uint32_t nframe = otop > obase ? (std::min)((otop - obase) / 4u, 64u) : 0u;
+    for (uint32_t i = 0; i < nframe; i++) frame[i] = vm_read32(obase + i * 4);
     const uint32_t occ = vm_read32(L + 0x2C);   /* alert10: size_ci (u16) + nCcalls (u16) of a Lua 5.0 state: each exec left nCcalls
                                                    one higher ("C stack overflow" after ~200 calls), so it is put back below */
     /* 10/11: the source goes into a guest buffer of its own (64 KB, sys_memory_allocate once, as push_string in
@@ -596,6 +706,7 @@ int lua_exec_L(uint32_t L, const char* src, uint32_t arg_tv)
     if (!ok || !s_exec_quiet) fprintf(stderr, "[lua] exec on L=%08X: loadstring %s, pcall %s%c", L, (nres == 1 && tt == 6) ? "ok" : "FAILED", ok ? "ok" : "failed", 10);
     { const uint32_t nst = vm_read32(L + 0x1C);   /* alert10: the stack may have been reallocated by the call: put top / base back by offset */
       vm_write32(L + 8, nst + (otop - ostack)); vm_write32(L + 0xC, nst + (obase - ostack));
+      for (uint32_t i = 0; i < nframe; i++) vm_write32(nst + (obase - ostack) + i * 4, frame[i]);
       if (nst != ostack) fprintf(stderr, "[lua] stack moved during exec: %08X -> %08X%c", ostack, nst, 10); }
     { static int s_cil = -1; static int s_cin; if (s_cil < 0) s_cil = getenv("TOD_LUA_CI_LOG") ? 1 : 0;
       if (s_cil && s_cin++ < 12) fprintf(stderr, "[lua] exec state: ci %08X -> %08X, nCcalls %u -> %u, size_ci %u%c", oci, vm_read32(L + 0x14),
@@ -664,7 +775,178 @@ void status(double t)
     fprintf(stderr, " god=%d ammo=%d tid=%lld\n", (int)s_god, (int)s_ammo, g_active_ctx ? (long long)g_active_ctx->thread_id : -1ll);
 }
 
+uint64_t page_hash(uint32_t at)
+{
+    uint64_t h = 14695981039346656037ull;
+    for (uint32_t o = 0; o < 0x10000u; o += 4) { h ^= vm_read32(at + o); h *= 1099511628211ull; }
+    return h;
+}
+
+/* Foreign code, slots and ids belong to one load of a level: forgotten when it is left, or the level's own pirates would be taken
+ * for imported ones. */
+void import_forget()
+{
+    g_tod_xrange_n = 0; g_tod_import_n = 0; g_tod_xart_init = 0;
+    memset(g_tod_xslot, 0, sizeof g_tod_xslot);
+}
+
+/* Before an import=disc: into the same memory: what the previous one noted is of no use, and its pages of RSX local memory go back
+ * to zero (that is how rsx_local_reserve finds free ones) unless the game has written there since. */
+void import_reset()
+{
+    import_forget();
+    g_tod_import_cls = 0; g_tod_import_gp = 0;
+    g_tod_xsub_done.clear(); g_tod_xtex_orig.clear();
+    g_tod_xpool_at = 0; g_tod_xpool_left = 0;
+    for (const XLocal& x : g_tod_xlocal) if (page_hash(x.at) == x.hash) for (uint32_t o = 0; o < 0x10000u; o += 4) vm_write32(x.at + o, 0);
+    g_tod_xlocal.clear();
+}
+
 /* one-shot command with the hero valid and guest calls allowed; false = keep pending */
+/* Free RSX local memory for `need` bytes: the highest all-zero run of 64 KB pages (from 64 MB up) that fits, 1 MB kept free
+ * on each side. Returns the start address, 0 if no run fits. Used by xclass and by the fximport textures. */
+uint32_t rsx_local_reserve(const char* tag, uint32_t need)
+{
+    uint32_t top = 0, lo = 0, rs = 0;
+    for (uint32_t pg = 0xC4000000u; pg <= 0xD0000000u; pg += 0x10000u) {
+        bool z = pg < 0xD0000000u;
+        for (uint32_t a = pg; a < pg + 0x10000u && z; a += 4) z = vm_read32(a) == 0;
+        if (z) { if (!rs) rs = pg; continue; }
+        if (rs && pg - rs >= 0x400000u) fprintf(stderr, "[%s] zero RSX local run %08X..%08X (%u KB)\n", tag, rs, pg, (pg - rs) >> 10);
+        if (rs && pg - rs >= need + 0x200000u) { lo = rs; top = pg; }
+        rs = 0;
+    }
+    if (!top) { fprintf(stderr, "[%s] no zero RSX local run of %u KB\n", tag, (need + 0x200000u) >> 10); return 0; }
+    /* TOD_XCLASS_PACK=1: the game fills this run from the bottom up during a fight (wave brawl: up to ~CD53xxxx);
+       the 1 MB margin taken under every import pushed the 8th one down there. Keep the margin only at the top of the run. */
+    static uint32_t s_xlow = 0;
+    if (!(getenv("TOD_XCLASS_PACK") && top == s_xlow)) top -= 0x100000u;
+    const uint32_t dst = (top - need) & ~0xFFFFu;
+    s_xlow = dst;
+    fprintf(stderr, "[%s] RSX local %08X..%08X (zero run from %08X)\n", tag, dst, top, lo);
+    return dst;
+}
+
+uint32_t guest_alloc(uint32_t size)   /* main memory, whole MB; 0 = none */
+{
+    ppu_context fake; memset(&fake, 0, sizeof fake);
+    const uint32_t out = ((uint32_t)g_active_ctx->gpr[1] - 0x800u) & ~0xFu;
+    vm_write32(out, 0);
+    fake.gpr[3] = (size + 0xFFFFFu) & ~0xFFFFFu; fake.gpr[4] = 0x400; fake.gpr[5] = out;
+    sys_memory_allocate(&fake);
+    return vm_read32(out);
+}
+
+std::vector<uint8_t> read_file(const std::string& path)   /* empty = cannot read */
+{
+    std::vector<uint8_t> b;
+    if (FILE* f = fopen(path.c_str(), "rb")) {
+        uint8_t buf[65536]; size_t n;
+        while ((n = fread(buf, 1, sizeof buf, f)) > 0) b.insert(b.end(), buf, buf + n);
+        fclose(f);
+    }
+    return b;
+}
+
+uint32_t be32_at(const std::vector<uint8_t>& b, size_t o)   /* 0 past the end */
+{
+    return o + 4 > b.size() ? 0 : (uint32_t)b[o] << 24 | (uint32_t)b[o + 1] << 16 | (uint32_t)b[o + 2] << 8 | b[o + 3];
+}
+
+/* System textures of another level (fximport). An effect definition names one as u16 0x8000|t, t = position in the level's
+ * system.tph. The game (func_005EEF18) takes descriptor = [obj+4] + t*0x20 with no bound check, obj = [TOC-0x71FC]
+ * (obj+0xC = count, 61 at Rykan). The textures the host lacks (not in texmap) and that the source definitions use are copied
+ * to RSX local memory and appended to a longer copy of the descriptor table; texmap gets t -> new index. The same image from
+ * two sources is added once. New indices stay below 128 (the definition scan only sees those). TOD_FXTEX=0: off. */
+void fx_import_textures(const std::string& pkpath, const std::vector<uint8_t>& fb, const std::vector<size_t>& sdef,
+                        const std::vector<uint32_t>& ssz, std::map<uint32_t, uint32_t>& texmap)
+{
+    const size_t tail = pkpath.rfind("_fx.pk");
+    const std::string base = pkpath.substr(0, tail);
+    const std::vector<uint8_t> tph = tail == std::string::npos ? std::vector<uint8_t>() : read_file(base + "_system.tph");
+    const std::vector<uint8_t> tp = tail == std::string::npos ? std::vector<uint8_t>() : read_file(base + "_system.tp");
+    /* IGHW: section count at +8, then from +0x20 {id, offset, count, size} */
+    auto section = [](const std::vector<uint8_t>& b, uint32_t id, uint32_t& off, uint32_t& cnt, uint32_t& size) {
+        for (uint32_t s = 0; s < be32_at(b, 8) && s < 16; s++) if (be32_at(b, 0x20 + s * 16) == id) {
+            off = be32_at(b, 0x24 + s * 16); cnt = be32_at(b, 0x28 + s * 16) & 0x0FFFFFFFu; size = be32_at(b, 0x2C + s * 16); return true; }
+        return false; };
+    uint32_t dOff = 0, nsrc = 0, dSize = 0, iOff = 0, iCnt = 0, iSize = 0;
+    const bool src_ok = section(tph, 0x5200, dOff, nsrc, dSize) && nsrc && (uint64_t)dOff + (uint64_t)nsrc * 0x20 <= tph.size()
+                     && section(tp, 0x5300, iOff, iCnt, iSize) && (uint64_t)iOff + iSize <= tp.size();
+    std::set<uint32_t> left;   /* unmapped source indices the definitions use */
+    for (size_t k = 0; k < sdef.size(); k++)
+        for (size_t o = 0x22; o + 2 <= ssz[k] && sdef[k] + o + 2 <= fb.size(); o += 2) {
+            const uint32_t v = (uint32_t)fb[sdef[k] + o] << 8 | fb[sdef[k] + o + 1];
+            if ((v & 0xFF80) == 0x8000 && v != 0x8000 && !texmap.count(v & 0x7F) && (!src_ok || (v & 0x7F) < nsrc)) left.insert(v & 0x7F);
+        }
+    const char* sw = getenv("TOD_FXTEX");
+    uint32_t added = 0, shared = 0;
+    if (!(sw && !strcmp(sw, "0")) && !texmap.empty() && !left.empty()) {
+        const uint32_t obj = vm_read32(0x8AFE5Cu - 0x71FCu);   /* effect code TOC */
+        const uint32_t D = gp(obj) ? vm_read32(obj + 4) : 0, n = gp(obj) ? vm_read32(obj + 0xC) : 0;
+        if (!src_ok) fprintf(stderr, "[fxtex] cannot read %s_system.tp/.tph\n", base.c_str());
+        else if (!gp(D) || !n || n >= 128) fprintf(stderr, "[fxtex] no room or no host table (obj %08X table %08X count %u)\n", obj, D, n);
+        else {
+            static std::map<std::string, uint32_t> s_images;   /* descriptor + image -> index in our table */
+            static uint32_t s_table = 0;
+            if (D != s_table) s_images.clear();   /* a level load put its own table back */
+            std::vector<uint32_t> offs;
+            for (uint32_t i = 0; i < nsrc; i++) offs.push_back(be32_at(tph, dOff + i * 0x20));
+            std::sort(offs.begin(), offs.end());
+            struct Tex { uint32_t src, off, size; std::string key; };
+            std::vector<Tex> todo;
+            uint32_t need = 0, fresh = 0;
+            for (uint32_t t : left) {
+                const uint32_t off = be32_at(tph, dOff + t * 0x20);
+                auto nx = std::upper_bound(offs.begin(), offs.end(), off);
+                const uint32_t end = nx == offs.end() ? iSize : *nx;
+                if (off >= end || end > iSize) continue;
+                std::string key((const char*)tph.data() + dOff + t * 0x20 + 4, 0x1C);
+                key.append((const char*)tp.data() + iOff + off, end - off);
+                auto have = s_images.find(key);
+                if (have != s_images.end()) { texmap[t] = have->second; shared++; continue; }
+                bool twin = false;
+                for (auto& x : todo) if (x.key == key) twin = true;
+                if (!twin) {
+                    if (n + fresh >= 128) continue;   /* does not fit: stays in the list below */
+                    fresh++;
+                    need += (end - off + 0xFFFu) & ~0xFFFu;
+                }
+                todo.push_back({ t, off, end - off, std::move(key) });
+            }
+            if (!todo.empty()) {
+                /* our own table of an earlier import takes more entries; one whose textures found no room is kept for the next */
+                static uint32_t s_spare;
+                if (D != s_table && !s_spare) s_spare = guest_alloc(128 * 0x20);
+                const uint32_t T2 = D == s_table ? D : s_spare;
+                uint32_t at = gp(T2) ? rsx_local_reserve("fxtex", need) : 0;
+                if (!at) fprintf(stderr, "[fxtex] no memory (table %08X, %u KB of textures)\n", T2, need >> 10);
+                else {
+                    if (T2 != D) for (uint32_t o = 0; o < n * 0x20; o += 4) vm_write32(T2 + o, vm_read32(D + o));
+                    for (auto& x : todo) {
+                        auto have = s_images.find(x.key);   /* the same image twice in this source */
+                        if (have != s_images.end()) { texmap[x.src] = have->second; shared++; continue; }
+                        const uint32_t idx = n + added, e = T2 + idx * 0x20;
+                        for (uint32_t i = 0; i < x.size; i++) vm_write8(at + i, tp[iOff + x.off + i]);
+                        for (uint32_t o = 0; o < 0x20; o += 4) vm_write32(e + o, be32_at(tph, dOff + x.src * 0x20 + o));
+                        vm_write32(e, at - 0xC0000000u);
+                        vm_write32(e + 4, (vm_read32(e + 4) & ~3u) | 1u);   /* location: local */
+                        at += (x.size + 0xFFFu) & ~0xFFFu;
+                        s_images[x.key] = idx; texmap[x.src] = idx; added++;
+                    }
+                    vm_write32(obj + 4, T2); vm_write32(obj + 0xC, n + added);
+                    if (T2 != D) { s_table = T2; s_spare = 0; }
+                    fprintf(stderr, "[fxtex] descriptors %08X x %u -> %08X x %u, %u KB of textures\n", D, n, T2, n + added, need >> 10);
+                }
+            }
+        }
+    }
+    std::string rest;
+    for (uint32_t t : left) if (!texmap.count(t)) rest += " " + std::to_string(t);
+    fprintf(stderr, "[fxtex] %s: added %u, shared %u, unmapped left:%s\n", base.substr(base.find_last_of("/\\") + 1).c_str(), added,
+            shared, rest.empty() ? " none" : rest.c_str());
+}
+
 bool run_oneshot(const std::string& c, uint32_t h, double t)
 {
     if (c == "heal") {
@@ -687,6 +969,55 @@ bool run_oneshot(const std::string& c, uint32_t h, double t)
         }
         return true;
     }
+    if (!c.compare(0, 8, "guesthp=")) {  /* research: health points of the enemy made by guest= */
+        const uint32_t o = s_guest_state == 1 && gp(s_guest_ent) && vm_read32(s_guest_ent + 0x64) == s_guest_handle ? vm_read32(s_guest_ent + 0x40) : 0;
+        const uint32_t at = gp(o) && vm_read32(o) == kSlagVt ? 0x334 : 0x124;
+        if (gp(o)) { fprintf(stderr, "[guest] hp %.1f/%.1f -> %s\n", rf(o + at), rf(o + at + 4), c.c_str() + 8); wf(o + at, (float)atof(c.c_str() + 8)); }
+        return true;
+    }
+    if (!c.compare(0, 6, "guest=")) {    /* guest=SRC|HOST|FC.FC...|DIST (tod_fight.cpp): the first class FC of level SRC, alone, DIST m from Ratchet, in level HOST */
+        if (!s_guest_asked) return true;
+        if (s_guest_bad) { s_guest_state = -1; return true; }
+        const size_t a = c.find('|'), b = a == std::string::npos ? a : c.find('|', a + 1), e = b == std::string::npos ? b : c.find('|', b + 1);
+        if (e == std::string::npos) return true;
+        std::string src = c.substr(6, a - 6), host = c.substr(a + 1, b - a - 1);
+        for (auto* n : { &src, &host }) for (auto& ch : *n) if (ch == '+') ch = ' ';
+        char at[64] = { 0 };
+        if (g_rsx_level_hook) g_rsx_level_hook(at, sizeof at);
+        if (!*at) return false;                            /* no name for a moment: ask again */
+        if (_stricmp(at, host.c_str())) { s_guest_state = 0; return true; }
+        if (!g_tod_disc || g_tod_disc->level != src) { s_guest_state = -1; return true; }
+        if (!g_tod_disc->state) return false;
+        if (g_tod_disc->state < 0) { s_guest_state = -1; return true; }
+        const uint32_t arr = vm_read32(0x8AFE5Cu - 0x5B10);
+        const unsigned first = (unsigned)atoi(c.c_str() + b + 1);
+        if (s_guest_state == 1) return true;                       /* asked twice while the files were loading: one is enough */
+        auto standing = [&] { return s_guest_slot && gp(arr) && s_guest_cls && vm_read32(arr + s_guest_slot * 4) == s_guest_cls && g_tod_xslot[s_guest_slot]; };
+        if (!standing()) {
+            s_guest_slot = vm_read32(vm_read32(0x8AFE5Cu - 0x5B0C) + 0x10);      /* the slot the first xclass will take */
+            s_guest_host = host;
+            unsigned want = 0;
+            run_oneshot("import=disc:" + src + "/", h, t);
+            const bool whole = g_tod_import_cls && g_tod_import_gp;
+            s_guest_cls = g_tod_import_cls + first * 0xC0;
+            for (size_t q = b + 1; q < e && whole; ) { const size_t z = (std::min)(c.find('.', q), e); run_oneshot("xclass=" + c.substr(q, z - q), h, t); q = z + 1; want++; }
+            if (!whole || vm_read32(vm_read32(0x8AFE5Cu - 0x5B0C) + 0x10) != s_guest_slot + want) {      /* he must not fight without what he throws */
+                fprintf(stderr, "[guest] a class is missing\n");
+                import_forget();
+                s_guest_slot = 0; s_guest_state = -1; s_guest_bad = true;
+                return true;
+            }
+        }
+        uint32_t made[1][2] = {};
+        const uint32_t pe = player_ent(nullptr);        /* straight in front of Ratchet: from the arena's entrance, its middle */
+        s_spawn_yaw = pe ? atan2f(rf(pe + 0x28), rf(pe + 0x20)) : 0;
+        if (pe) fprintf(stderr, "[guest] ratchet rows %.2f %.2f / %.2f %.2f\n", rf(pe), rf(pe + 8), rf(pe + 0x20), rf(pe + 0x28));
+        s_guest_state = standing() && tod_cheat_spawn_ring(s_guest_slot, 1, (float)atof(c.c_str() + e + 1), made, 1) == 1 ? 1 : -1;
+        s_spawn_yaw = 0;
+        s_guest_ent = made[0][0]; s_guest_handle = made[0][1];
+        fprintf(stderr, "[guest] class %u of %s: slot %u ent %08X handle %08X state %d\n", first, src.c_str(), s_guest_slot, s_guest_ent, s_guest_handle, (int)s_guest_state);
+        return true;
+    }
     if (!c.compare(0, 7, "import=")) {   /* research (11/11): import=<host path prefix> -> load <prefix>main.dat + <prefix>vertices.dat of
                                              * another level into new guest memory, apply main.dat's IGHW relocations (as func_0051E450) */
         const std::string pre = c.substr(7);
@@ -700,7 +1031,20 @@ bool run_oneshot(const std::string& c, uint32_t h, double t)
             fprintf(stderr, "[import] allocate %u MB -> %08X (rc %lld)\n", (unsigned)(fake.gpr[3] >> 20), a, (long long)rc);
             return a;
         };
+        const bool disc = !pre.compare(0, 5, "disc:");
+        if (disc && (!g_tod_disc || g_tod_disc->state != 1)) { fprintf(stderr, "[import] %s is not loaded\n", pre.c_str()); return true; }
+        if (disc) import_reset();
         auto loadf = [&](const std::string& path, uint32_t& size) -> uint32_t {
+            if (disc) {
+                const std::vector<uint8_t>& b = g_tod_disc->files[path.substr(pre.size())];
+                auto& mem = g_tod_disc_mem[path];
+                size = (uint32_t)b.size();
+                if (!size) return 0;
+                if (mem.second < size) { mem.first = gal(size); mem.second = size; }
+                if (!gp(mem.first)) { mem = { 0, 0 }; return 0; }
+                for (uint32_t i = 0; i < size; i++) vm_write8(mem.first + i, b[i]);
+                return mem.first;
+            }
             FILE* f = fopen(path.c_str(), "rb");
             if (!f) { fprintf(stderr, "[import] cannot open %s\n", path.c_str()); return 0; }
             fseek(f, 0, SEEK_END); size = (uint32_t)ftell(f); fseek(f, 0, SEEK_SET);
@@ -766,11 +1110,15 @@ bool run_oneshot(const std::string& c, uint32_t h, double t)
         /* 14/11: small pieces (material table, types, prep allocator, record) carved from shared 1 MB blocks instead of 1 MB
          * (4 MB) each: ~6 MB per class pushed the 3rd level of a rissa past 0x50000000 into the overflow window, where the SPU
          * geometry jobs stall and every mesh comes out corrupted. */
-        static uint32_t s_pool = 0, s_left = 0;
+        static uint32_t s_pool = 0;
+        uint32_t& s_left = g_tod_xpool_left;
         auto galp = [&](uint32_t size) -> uint32_t {
             size = (size + 0x7Fu) & ~0x7Fu;
             if (size >= 0x80000u) return gal(size);
-            if (size > s_left) { s_pool = gal(0x100000); s_left = gp(s_pool) ? 0x100000u : 0u; if (!s_left) return 0; }
+            if (size > s_left) {
+                if (g_tod_xpool_at == g_tod_xpool.size()) { const uint32_t nb = gal(0x100000); if (!gp(nb)) return 0; g_tod_xpool.push_back(nb); }
+                s_pool = g_tod_xpool[g_tod_xpool_at++]; s_left = 0x100000u;
+            }
             const uint32_t a = s_pool; s_pool += size; s_left -= size;
             for (uint32_t o = 0; o < size; o += 4) vm_write32(a + o, 0);
             return a;
@@ -789,8 +1137,11 @@ bool run_oneshot(const std::string& c, uint32_t h, double t)
         uint32_t n5000 = 0, n5200 = 0;
         const uint32_t t5000 = sec(m, 0x5000, &n5000), t5200 = sec(m, 0x5200, &n5200);
         /* the source level's textures.dat (indices + textures, in RSX local memory in the game) */
-        std::vector<uint8_t> tex;
-        { FILE* f = fopen((g_tod_import_prefix + "textures.dat").c_str(), "rb");
+        std::vector<uint8_t> own;
+        const bool disc = !g_tod_import_prefix.compare(0, 5, "disc:") && g_tod_disc && g_tod_disc->state == 1;
+        std::vector<uint8_t>& tex = disc ? g_tod_disc->files["textures.dat"] : own;      /* tens of MB: not copied for every class */
+        if (!g_tod_import_prefix.compare(0, 5, "disc:")) {}
+        else { FILE* f = fopen((g_tod_import_prefix + "textures.dat").c_str(), "rb");
           if (!f) { fprintf(stderr, "[xclass] cannot open %stextures.dat\n", g_tod_import_prefix.c_str()); return true; }
           fseek(f, 0, SEEK_END); tex.resize((size_t)ftell(f)); fseek(f, 0, SEEK_SET);
           if (fread(tex.data(), 1, tex.size(), f) != tex.size()) tex.clear();
@@ -836,25 +1187,9 @@ bool run_oneshot(const std::string& c, uint32_t h, double t)
         fprintf(stderr, "[xclass] class %u at %08X: %zu submeshes, %zu materials, %zu textures, indices %X x2 at %08X, %u KB to RSX local memory\n",
                 fc, cls, subs.size(), mats.size(), tents.size(), iend, ioff, need >> 10);
         if (tex.empty() || ioff + iend * 2u > tex.size()) { fprintf(stderr, "[xclass] textures.dat missing or too short\n"); return true; }
-        /* free RSX local memory: the all-zero runs of 64 KB pages (from 64 MB up); the highest one that fits, 1 MB kept free each side */
-        uint32_t top = 0, lo = 0;
-        { uint32_t rs = 0;
-          for (uint32_t pg = 0xC4000000u; pg <= 0xD0000000u; pg += 0x10000u) {
-              bool z = pg < 0xD0000000u;
-              for (uint32_t a = pg; a < pg + 0x10000u && z; a += 4) z = vm_read32(a) == 0;
-              if (z) { if (!rs) rs = pg; continue; }
-              if (rs && pg - rs >= 0x400000u) fprintf(stderr, "[xclass] zero RSX local run %08X..%08X (%u KB)\n", rs, pg, (pg - rs) >> 10);
-              if (rs && pg - rs >= need + 0x200000u) { lo = rs; top = pg; }
-              rs = 0;
-          } }
-        if (!top) { fprintf(stderr, "[xclass] no zero RSX local run of %u KB\n", (need + 0x200000u) >> 10); return true; }
-        /* TOD_XCLASS_PACK=1: the game fills this run from the bottom up during a fight (wave brawl: up to ~CD53xxxx);
-           the 1 MB margin taken under every import pushed the 8th one down there. Keep the margin only at the top of the run. */
-        static uint32_t s_xlow = 0;
-        if (!(getenv("TOD_XCLASS_PACK") && top == s_xlow)) top -= 0x100000u;
-        uint32_t dst = (top - need) & ~0xFFFFu;
-        s_xlow = dst;
-        fprintf(stderr, "[xclass] RSX local %08X..%08X (zero run from %08X)\n", dst, top, lo);
+        uint32_t dst = rsx_local_reserve("xclass", need);
+        if (!dst) return true;
+        const uint32_t dst0 = dst;
         auto put = [&](uint32_t off, uint32_t n) -> uint32_t {
             const uint32_t at = dst;
             for (uint32_t i = 0; i < n; i++) vm_write8(at + i, tex[off + i]);
@@ -878,7 +1213,13 @@ bool run_oneshot(const std::string& c, uint32_t h, double t)
         static std::vector<uint32_t> s_voffs; static std::vector<std::array<uint32_t, 3>> s_vmaps;   /* (ea lo, ea hi, io) */
         const uint32_t v9000 = sec(v, 0x9000, nullptr) - v;
         if (g_tod_import_vio == 0xFFFFFFFFu) {
-            s_voffs.clear(); s_vmaps.clear();
+            s_voffs.clear();
+            {   /* the memory of an import=disc: is used again, and a mapping of it that still stands with it: the IO space is 256 MB */
+                const uint32_t out = ((uint32_t)g_active_ctx->gpr[1] - 0x900u) & ~0xFu;
+                std::vector<std::array<uint32_t, 3>> keep;
+                for (auto& mp : s_vmaps) { vm_write32(out, 0xFFFFFFFFu); if (cellGcmAddressToOffset(mp[0], (uint32_t*)(uintptr_t)out) == 0 && vm_read32(out) == mp[2]) keep.push_back(mp); }
+                s_vmaps.swap(keep);
+            }
             for (uint32_t i = 0; i < g_tod_import_ncls; i++) {
                 const uint32_t w = vm_read32(g_tod_import_cls + i * 0xC0u + 0x38);
                 if (w & 0x80000000u) s_voffs.push_back(w & 0x7FFFFFFFu);
@@ -908,6 +1249,7 @@ bool run_oneshot(const std::string& c, uint32_t h, double t)
           }
           else if (vlsize) { vm_write32(cls + 0x38, put(w, vlsize)); fprintf(stderr, "[xclass] vertices in textures.dat: %X bytes copied\n", vlsize); }
           else fprintf(stderr, "[xclass] WARNING: class +0x38 %08X: vertices not found\n", w); }
+        for (uint32_t pg = dst0; pg < dst; pg += 0x10000u) g_tod_xlocal.push_back({ pg, page_hash(pg) });
         /* materials: a new level table = the current one + this class's, in both holders (P = [0x89FF20+0x6DB0]: +0 table, +4/+8 count;
          * a second (table, count) pair elsewhere in the same data block) */
         const uint32_t P = vm_read32(kTocLua + 0x6DB0), oldt = vm_read32(P), oldn = vm_read32(P + 4);
@@ -1033,7 +1375,7 @@ bool run_oneshot(const std::string& c, uint32_t h, double t)
         if (!gp(rec)) return true;
         gcopy(rec, src, 0x48);
         vm_write16(rec + 0x3C, (uint16_t)S);
-        { const uint32_t he = entity_of(h); float bd = 1e30f; uint32_t best = 0;
+        { const uint32_t pe = player_ent(nullptr), he = pe ? pe : entity_of(h); float bd = 1e30f; uint32_t best = 0;   /* the real Ratchet, as in spawn= */
           if (he) for (uint32_t i = 0; i < g_tod_inst_n; i++) {
               const uint32_t ei = g_tod_inst_list[i][2];
               if (!gp(ei)) continue;
@@ -1052,7 +1394,7 @@ bool run_oneshot(const std::string& c, uint32_t h, double t)
                   gcopy(nb, b0, (bsz + 3) & ~3u);
                   vm_write32(rec, nb);
                   if (bsz >= 0x520 && !getenv("TOD_XCLASS_KEEPAREA")) {
-                      const uint32_t he = entity_of(h); float bd = 1e30f; uint32_t bb = 0;
+                      const uint32_t pe = player_ent(nullptr), he = pe ? pe : entity_of(h); float bd = 1e30f; uint32_t bb = 0;
                       if (he) for (uint32_t i = 0; i < g_tod_inst_n; i++) {
                           const uint32_t ei = g_tod_inst_list[i][2], ri = g_tod_inst_list[i][1], bi = gp(ri) ? vm_read32(ri) : 0;
                           if (!gp(ei) || !gp(bi) || vm_read32(bi) != 0x49474857u || vm_read32(bi + 0x18) + 0x20 < 0x520) continue;
@@ -1109,14 +1451,6 @@ bool run_oneshot(const std::string& c, uint32_t h, double t)
         if (!dump && vm_read32(EM + 0x490) > N && vm_read32(EM + 0x490) < 0x4000) N = vm_read32(EM + 0x490);
         auto rd =[](uint32_t a, uint32_t n) { std::vector<uint8_t> b(n); for (uint32_t i = 0; i < n; i++) b[i] = vm_read8(a + i); return b; };
         auto wr = [](uint32_t a, const uint8_t* p, uint32_t n) { for (uint32_t i = 0; i < n; i++) vm_write8(a + i, p[i]); };
-        auto galx = [&](uint32_t size) -> uint32_t {
-            ppu_context fake; memset(&fake, 0, sizeof fake);
-            const uint32_t out = ((uint32_t)g_active_ctx->gpr[1] - 0x800u) & ~0xFu;
-            vm_write32(out, 0);
-            fake.gpr[3] = (size + 0xFFFFFu) & ~0xFFFFFu; fake.gpr[4] = 0x400; fake.gpr[5] = out;
-            sys_memory_allocate(&fake);
-            return vm_read32(out);
-        };
         if (dump) {
             FILE* f = fopen(path.c_str(), "wb");
             if (!f) { fprintf(stderr, "[fxdump] cannot write %s%c", path.c_str(), 10); return true; }
@@ -1173,6 +1507,7 @@ bool run_oneshot(const std::string& c, uint32_t h, double t)
         std::vector<size_t> sdesc(sN), sdef(sN); std::vector<uint32_t> ssz(sN);
         for (uint32_t k = 0; k < sN; k++) { sdesc[k] = p; p += 0x24; ssz[k] = g32(); sdef[k] = p; p += ssz[k]; }
         const uint32_t oH = g32(), osz = g32(), oroot = g32(); const size_t pcond = p;
+        fx_import_textures(pkpath, fb, sdef, ssz, texmap);
         /* effects the host lacks */
         std::vector<std::pair<uint32_t, uint32_t>> add;   /* (table slot j, source index) */
         for (uint32_t j = 0; j < snT && j < nT; j++)
@@ -1183,7 +1518,7 @@ bool run_oneshot(const std::string& c, uint32_t h, double t)
         uint32_t need = (N + sN) * 0x24 + 0x100;
         std::map<uint32_t, uint32_t> s2k;
         for (uint32_t s = 0; s < sN; s++) if (ssz[s]) { need += (ssz[s] + 0x7F) & ~0x7Fu; s2k[s] = 0; }
-        const uint32_t buf = galx(need);
+        const uint32_t buf = guest_alloc(need);
         if (!gp(buf)) { fprintf(stderr, "[fximport] no memory (%u)%c", need, 10); return true; }
         const uint32_t ND = buf; uint32_t cur = (buf + (N + (uint32_t)s2k.size()) * 0x24 + 0x7F) & ~0x7Fu;
         for (uint32_t o = 0; o < N * 0x24; o += 4) vm_write32(ND + o, vm_read32(D + o));
@@ -1193,7 +1528,7 @@ bool run_oneshot(const std::string& c, uint32_t h, double t)
         std::map<uint32_t, uint32_t> s2h;
         for (auto& e : s2k) s2h[e.first] = e.second;
         /* the source id table: same header as the host's, every id the source has -> its imported copy */
-        { const uint32_t FT = galx((snT + 2) * 4 + 0x100);
+        { const uint32_t FT = guest_alloc((snT + 2) * 4 + 0x100);
           if (gp(FT)) {
               vm_write32(FT, vm_read32(T)); vm_write32(FT + 4, vm_read32(T + 4));
               for (uint32_t j = 0; j < nT; j++) {
@@ -1248,7 +1583,7 @@ bool run_oneshot(const std::string& c, uint32_t h, double t)
         /* conduit image, relocated */
         uint32_t nroot = 0;
         if (oH && osz && pcond + osz <= fb.size()) {
-            const uint32_t CB = galx(osz + 0x100);
+            const uint32_t CB = guest_alloc(osz + 0x100);
             if (gp(CB)) {
                 wr(CB, fb.data() + pcond, osz);
                 uint32_t nrel = 0;
@@ -1357,6 +1692,14 @@ bool run_oneshot(const std::string& c, uint32_t h, double t)
             if (gp(ne) && s_xwatch_n < 16) { s_xwatch[s_xwatch_n][0] = ne; s_xwatch[s_xwatch_n][1] = nh; s_xwatch[s_xwatch_n][2] = idx; s_xwatch_n++; s_xwatch_t = t; }
             if (idx < 0x400 && g_tod_xslot[idx] && gp(ne)) {
                 const uint32_t ob = vm_read32(ne + 0x40), vt = gp(ob) ? vm_read32(ob) : 0;
+                /* Slag's code is below the range looked at here: what he throws is made by his states' own objects
+                 * (00059464 ART id 0, 0005AFA0 ART id 14), which his vtable does not name */
+                if (vt == kSlagVt && g_tod_xrange_n < 32) {
+                    bool have = false;
+                    for (uint32_t r = 0; r < g_tod_xrange_n; r++) have |= g_tod_xrange[r][0] == 0x57800u;
+                    if (!have) { g_tod_xrange[g_tod_xrange_n][0] = 0x57800u; g_tod_xrange[g_tod_xrange_n][1] = 0x60000u; g_tod_xrange_src[g_tod_xrange_n++] = g_tod_xslot[idx];
+                        fprintf(stderr, "[xclass] slot %u: foreign code 00057800..00060000 (Slag)\n", idx); }
+                }
                 uint32_t lo = 0xFFFFFFFFu, hi = 0;
                 for (uint32_t e = 0; gp(vt) && e < 0x80; e += 4) {
                     const uint32_t opd = vm_read32(vt + e), f = gp(opd) || (opd >= 0x10000 && opd < 0x900000) ? vm_read32(opd) : 0;
@@ -1370,12 +1713,12 @@ bool run_oneshot(const std::string& c, uint32_t h, double t)
                 }
             }
         };
-        const uint32_t he = entity_of(h);
+        const uint32_t pe = player_ent(nullptr), he = pe ? pe : entity_of(h);      /* on Fastoon the handle names an entity that stays where the level starts */
         if (!he) return false;
         const float hx = rf(he + 0x30), hy = rf(he + 0x34), hz = rf(he + 0x38);
         const uint32_t toc = g_tod_spawn_toc2 ? g_tod_spawn_toc2 : (g_tod_spawn_toc ? g_tod_spawn_toc : kTocLua);
         for (unsigned k = 0; k < n && k < 32; k++) {
-            const float a = 6.2831853f * (float)k / (float)(n ? n : 1), x = hx + dist * cosf(a), y = hy + 0.5f, z = hz + dist * sinf(a);   /* y is up (enemies on the ground: y ~ 5 on Rykan V) */
+            const float a = s_spawn_yaw + 6.2831853f * (float)k / (float)(n ? n : 1), x = hx + dist * cosf(a), y = hy + 0.5f, z = hz + dist * sinf(a);   /* y is up (enemies on the ground: y ~ 5 on Rykan V) */
             if (!force_type && g_tod_inst_rec[idx] && gp(g_tod_inst_mgr)) {
                 /* clone a placed instance: copy its 0x48-byte record into a guest buffer of our own (kept: the game may keep
                  * pointers into it), new position, then the level load's spawn func_0068ED48(manager, record) */
@@ -1413,7 +1756,7 @@ bool run_oneshot(const std::string& c, uint32_t h, double t)
                     const float dx = rf(ei + 0x30) - hx, dy = rf(ei + 0x34) - hy, dz = rf(ei + 0x38) - hz, d2 = dx * dx + dy * dy + dz * dz;
                     if (d2 < bd) { bd = d2; src = g_tod_inst_list[i][1]; s_tod_spawn_srcent = ei; }
                 }
-                const uint32_t rec = s_recbuf + (s_recn++ % 1024u) * 0x50u;
+                const uint32_t rec = s_recbuf + (s_recn++ % (0x10000u / 0x50u)) * 0x50u;
                 for (uint32_t o = 0; o < 0x48; o += 4) vm_write32(rec + o, vm_read32(src + o));
                 fprintf(stderr, "[spawn] idx=%u: copying record %08X (update type %08X, %u instances of it), source entity %08X at %.1f %.1f %.1f\n", idx, src, best_vt, best_n,
                         s_tod_spawn_srcent, rf(s_tod_spawn_srcent + 0x30), rf(s_tod_spawn_srcent + 0x34), rf(s_tod_spawn_srcent + 0x38));
@@ -1428,6 +1771,7 @@ bool run_oneshot(const std::string& c, uint32_t h, double t)
                 void (*stf)(void*) = g_trampoline_fn;
                 g_trampoline_fn = nullptr;
                 g_active_ctx = &c2;
+                g_tod_last_spawn = 0;   /* stays 0 when the game makes no entity */
                 g_tod_spawn_cloning = 1; func_0068ED48(&c2); g_tod_spawn_cloning = 0;
                 while (g_trampoline_fn) { void (*tf)(void*) = g_trampoline_fn; g_trampoline_fn = nullptr; tf(&c2); }
                 g_active_ctx = cur2;
@@ -1461,10 +1805,11 @@ bool run_oneshot(const std::string& c, uint32_t h, double t)
                      * every member, func_0024F878(entity) (stub -> func_0068DE20, r2 = 0x89FF20 like the Lua natives) */
                     for (uint32_t o = 0x40; o <= 0x400; o += 0x10) vm_write64(sp3 - o + 0x28, kTocLua);
                     tod_gcall_toc(func_0024F878, kTocLua, ne, 0);
-                    for (uint32_t o = 0x40; o <= 0x400; o += 0x10) vm_write64(sp3 - o + 0x28, toc2);
-                    tod_gcall_toc(func_00277918, toc2, nh, 0);
-                    for (uint32_t o = 0x40; o <= 0x400; o += 0x10) vm_write64(sp3 - o + 0x28, toc2);
-                    tod_gcall_toc(func_0027E3A0, toc2, nh, 0);
+                    for (uint32_t o = 0x40; o <= 0x400; o += 0x10) vm_write64(sp3 - o + 0x28, kTocLua);
+                    /* enemy_wakeup writes +2A0 and +5B8 of the object without looking at its class: in Slag they are something else */
+                    if (!gp(vm_read32(ne + 0x40)) || vm_read32(vm_read32(ne + 0x40)) != kSlagVt) tod_gcall_toc(func_00277918, kTocLua, nh, 0);
+                    for (uint32_t o = 0x40; o <= 0x400; o += 0x10) vm_write64(sp3 - o + 0x28, kTocLua);
+                    tod_gcall_toc(func_0027E3A0, kTocLua, nh, 0);
                 }
                 fprintf(stderr, "[spawn] idx=%u #%u clone of record %08X -> %08X ent %08X handle %08X%s at %.1f %.1f %.1f (hero %.1f %.1f %.1f)\n", idx, k, src,
                         rec, ne, nh, s_tod_spawn_nowake ? "" : " woken+alerted", x, y, z, hx, hy, hz);
@@ -1496,6 +1841,14 @@ bool run_oneshot(const std::string& c, uint32_t h, double t)
         }
         return true;
     }
+    if (!c.compare(0, 5, "pack=")) {   /* diagnostic (23/12): Clank's back pack, the native behind the pause menu's set_pack_type (func_0002FAB8) */
+        const uint32_t ent = entity_of(h), obj = ent ? vm_read32(ent + 0x40) : 0;
+        const uint32_t opd = gp(obj) ? vm_read32(obj + 0x1A68) : 0;
+        fprintf(stderr, "[pack] data %08X (hero %08X) before: %u, wanted %u\n", vm_read32(0x0088FF38u - 0x7914u), opd, gp(opd) ? vm_read32(opd + 0x438) : 99u, gp(opd) ? vm_read32(opd + 0x43C) : 99u);
+        gcall_toc(func_00027A00, 0x0088FF38u, (uint64_t)strtoul(c.c_str() + 5, 0, 10));
+        if (gp(opd)) fprintf(stderr, "[pack] after: %u, wanted %u\n", vm_read32(opd + 0x438), vm_read32(opd + 0x43C));
+        return true;
+    }
     if (c == "armor" || !c.compare(0, 6, "armor=")) {   /* diagnostic (11/11): armor table + protection value; armor=N equips armor N (func_001E2120) */
         const uint32_t ent = entity_of(h), obj = ent ? vm_read32(ent + 0x40) : 0;
         if (!gp(obj)) return false;
@@ -1520,6 +1873,7 @@ bool run_oneshot(const std::string& c, uint32_t h, double t)
         }
         return true;
     }
+    if (!c.compare(0, 8, "loadout=")) return tod_loadout_command(c.c_str() + 8);
     if (c == "wdesc" || !c.compare(0, 7, "wflags=") || !c.compare(0, 8, "wlevels=") || !c.compare(0, 5, "wset=")) {   /* diagnostic (10/11): weapon type descriptors (func_00462F38) */
         if (c == "wdesc") {
             for (unsigned idx = 0; idx < 31; idx++) {
@@ -1648,9 +2002,57 @@ void command(std::string c, double t)
         tod_lua_enqueue(code.c_str());
         return;
     }
+    if (!c.compare(0, 6, "xcall=")) {   /* research (29/12): xcall=HEXFUNC -> the core of a Lua native, called with the handle of every spawn= clone.
+                                        * Lua numbers are 32-bit floats: moby_handle:new(<handle>) loses the low digits and misses the moby. */
+        if (!s_xwatch_n || t - s_xwatch_t < 3.0) { s_xlua_wait.push_back(c); return; }
+        if (!guest_ok()) return;
+        static uint32_t s_fn;
+        s_fn = (uint32_t)strtoul(c.c_str() + 6, nullptr, 16);
+        const bool on_obj = c.find(":obj") != std::string::npos;      /* xcall=HEXFUNC:obj -> a method: the object in r3, its own module's TOC */
+        if (s_fn < 0x10000 || s_fn >= 0x800000 || (s_fn & 3)) return;
+        const size_t col = c.find(":obj:");                            /* xcall=HEXFUNC:obj:N -> N in r4, 1 in r5 (Slag: 0003C780 = go to state N) */
+        const uint32_t arg = col == std::string::npos ? 0 : (uint32_t)strtoul(c.c_str() + col + 5, nullptr, 16);
+        for (uint32_t i = 0; i < s_xwatch_n; i++) {
+            const uint32_t e = s_xwatch[i][0], h = s_xwatch[i][1], obj = gp(e) && vm_read32(e + 0x64) == h ? vm_read32(e + 0x40) : 0;
+            if (!gp(obj)) continue;
+            const uint32_t vt0 = vm_read32(obj), d0 = gp(vt0) ? vm_read32(vt0) : 0;
+            if (on_obj && !gp(d0)) continue;
+            const uint32_t st = vm_read32(obj + 0xA8), toc = on_obj ? vm_read32(d0 + 4) : kTocLua, sp = ((uint32_t)g_active_ctx->gpr[1] - 0x1000u) & ~0xFu;
+            for (uint32_t o = 0x40; o <= 0x400; o += 0x10) vm_write64(sp - o + 0x28, toc);
+            tod_gcall_toc([](ppu_context* x) { x->ctr = s_fn; x->gpr[5] = 1; ps3_indirect_call(x); }, toc, on_obj ? obj : h, arg);
+            if (vm_read32(obj) == 0x00842128u) {      /* Captain Slag: his own life, phase, and the level's points he jumps to */
+                fprintf(stderr, "[slag] life %.1f/%.1f phase %u jump point %d dir %d\n", rf(obj + 0x334), rf(obj + 0x338), vm_read32(obj + 0x6A8), (int)vm_read32(obj + 0x790), (int)vm_read32(obj + 0x6BC));
+                const uint32_t tb = vm_read32(0x10723AC0u);
+                float hp3[3] = { 0, 0, 0 };
+                const uint32_t he = player_ent(nullptr);
+                if (gp(he)) for (int k = 0; k < 3; k++) hp3[k] = rf(he + 0x30 + 4 * k);
+                static bool once; if (!once && gp(tb)) { once = true;
+                    for (uint32_t n = 0; n < 400; n++) {
+                        const float x = rf(tb + n * 0x90 + 0x30), y = rf(tb + n * 0x90 + 0x34), z = rf(tb + n * 0x90 + 0x38);
+                        if (!(fabsf(x) < 1e5f && fabsf(y) < 1e5f && fabsf(z) < 1e5f)) break;
+                        if (fabsf(x - hp3[0]) < 60 && fabsf(z - hp3[2]) < 60) fprintf(stderr, "[slag] point %u at %.1f %.1f %.1f\n", n, x, y, z);
+                    } }
+            }
+            fprintf(stderr, "[xcall] toc %08X ", toc);
+            fprintf(stderr, "%08X handle %08X obj %08X vtable %08X state %u -> %u hp %.1f/%.1f\n", s_fn, h, obj, vm_read32(obj), st, vm_read32(obj + 0xA8), rf(obj + 0x124), rf(obj + 0x128));
+        }
+        return;
+    }
+    if (!c.compare(0, 5, "xset=")) {    /* research (29/12): xset=HEXOFF:N -> word at object+HEXOFF of every spawn= clone (Slag: 790 = the point he jumps to) */
+        if (!s_xwatch_n || t - s_xwatch_t < 3.0) { s_xlua_wait.push_back(c); return; }
+        unsigned off = 0; int val = 0;
+        if (!guest_ok() || sscanf(c.c_str() + 5, "%x:%d", &off, &val) != 2 || off > 0x1000 || (off & 3)) return;
+        for (uint32_t i = 0; i < s_xwatch_n; i++) {
+            const uint32_t e = s_xwatch[i][0], obj = gp(e) && vm_read32(e + 0x64) == s_xwatch[i][1] ? vm_read32(e + 0x40) : 0;
+            if (!gp(obj)) continue;
+            fprintf(stderr, "[xset] obj %08X +%X: %d -> %d\n", obj, off, (int)vm_read32(obj + off), val);
+            vm_write32(obj + off, (uint32_t)val);
+        }
+        return;
+    }
     if (c == "nogod" || c == "god=0") {
         s_god = false;
-        if (const uint32_t h = hero_handle()) if (const uint32_t hc = health_comp(h, t)) vm_write32(hc + 0x34, vm_read32(hc + 0x34) & ~4u);
+        god_off();
         return;
     }
     if (c == "ammo" || c == "ammo=1") { s_ammo = true; s_pending.push_back("giveammo"); return; }
@@ -1694,9 +2096,9 @@ void command(std::string c, double t)
         return;
     }
     if (c == "heal" || c == "weapons" || c == "bighead" || c == "enemybighead" || c == "mirror" || c == "allcheats" ||
-        c == "armor" || !c.compare(0, 6, "armor=") || !c.compare(0, 6, "spawn=") || !c.compare(0, 6, "edump=") || !c.compare(0, 8, "memfind=") || !c.compare(0, 7, "import=") || !c.compare(0, 7, "xclass=") || !c.compare(0, 5, "poke=") || !c.compare(0, 7, "rwatch=") || !c.compare(0, 8, "rwatchx=") || !c.compare(0, 8, "wwatchx=") || !c.compare(0, 7, "fxdump=") || !c.compare(0, 9, "fximport=") || c == "rwatchdump" || !c.compare(0, 8, "memsave=") ||
+        c == "armor" || !c.compare(0, 6, "armor=") || !c.compare(0, 5, "pack=") || !c.compare(0, 6, "spawn=") || !c.compare(0, 6, "edump=") || !c.compare(0, 8, "memfind=") || !c.compare(0, 6, "guest=") || !c.compare(0, 8, "guesthp=") || !c.compare(0, 7, "import=") || !c.compare(0, 7, "xclass=") || !c.compare(0, 5, "poke=") || !c.compare(0, 7, "rwatch=") || !c.compare(0, 8, "rwatchx=") || !c.compare(0, 8, "wwatchx=") || !c.compare(0, 7, "fxdump=") || !c.compare(0, 9, "fximport=") || c == "rwatchdump" || !c.compare(0, 8, "memsave=") ||
         !c.compare(0, 6, "cheat=") || !c.compare(0, 6, "bolts=") || !c.compare(0, 6, "equip=") || !c.compare(0, 8, "dsprobe=") ||
-        c == "wdesc" || !c.compare(0, 7, "wflags=") || !c.compare(0, 8, "wlevels=") || !c.compare(0, 5, "wset=")) { s_pending.push_back(c); return; }
+        !c.compare(0, 8, "loadout=") || c == "wdesc" || !c.compare(0, 7, "wflags=") || !c.compare(0, 8, "wlevels=") || !c.compare(0, 5, "wset=")) { s_pending.push_back(c); return; }
     fprintf(stderr, "[cheat] unknown command '%s' (god nogod heal bolts=N weapons equip=N bighead enemybighead mirror cheat=N[:S] allcheats fx=tag trace ammo noammo status)\n", c.c_str());
 }
 
@@ -1739,7 +2141,7 @@ void keys(int focused, double t)
 #ifdef _WIN32
     static const char* const menu[] = { "god", "nogod", "heal", "bolts=10000", "weapons", "ammo", "noammo", "status" };
     static int sel = -1, was9 = 0, was10 = 0;
-    const int d9 = focused && (GetAsyncKeyState(VK_F9) & 0x8000), d10 = focused && (GetAsyncKeyState(VK_F10) & 0x8000);
+    const int d9 = focused && !tod_freecam_active() && (GetAsyncKeyState(VK_F9) & 0x8000), d10 = focused && (GetAsyncKeyState(VK_F10) & 0x8000);
     if (d9 && !was9) {
         sel = (sel + 1) % (int)(sizeof menu / sizeof *menu);
         fprintf(stderr, "[cheat] menu:");
@@ -1770,7 +2172,132 @@ extern "C" uint32_t tod_hero_object(void)
 
 /* combat_log.cpp (10/11): a guest call on this thread, and the hero's entity (0 = none). */
 extern "C" uint64_t tod_gcall(void (*fn)(ppu_context*), uint64_t a0, uint64_t a1) { return gcall(fn, a0, a1); }
+extern "C" uint64_t tod_gcall4(void (*fn)(ppu_context*), uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3) { return gcall(fn, a0, a1, a2, a3); }
 extern "C" uint32_t tod_hero_entity(void) { return entity_of(hero_handle()); }
+/* tod_waves.cpp: Ratchet's live entity, and the spawn= command around it, returning what it made. spawn= notes every moby
+ * in s_xwatch (16 places): the list is borrowed for the call and put back, so the waves add nothing to [xwatch] / xlua=. */
+extern "C" uint32_t tod_cheat_player_entity(void) { return player_ent(nullptr); }
+/* tod_fight.cpp: enemies of another level (guest=). fetch: starts unpacking that level's files, once. state: 0 none (yet), 1 alive,
+ * 2 beaten, -1 could not be made. forget: he is gone with the script, not beaten. leave: the level he was brought to is gone. */
+extern "C" void tod_guest_fetch(const char* level)
+{
+    if (g_tod_disc && g_tod_disc->level == level && g_tod_disc->state >= 0) return;
+    auto d = std::make_shared<DiscLevel>();
+    d->level = level;
+    g_tod_disc = d;
+    try { std::thread([d] { try {
+        for (const char* f : { "main.dat", "vertices.dat", "gameplay.dat", "textures.dat" }) {
+            unsigned char* p = nullptr; size_t n = 0;
+            if (!tod_level_archive_read(d->level.c_str(), f, &p, &n) || !n) { free(p); fprintf(stderr, "[guest] %s of %s not read\n", f, d->level.c_str()); d->state = -1; return; }
+            d->files[f].assign(p, p + n);
+            free(p);
+        }
+        fprintf(stderr, "[guest] %s read from the disc\n", d->level.c_str());
+        d->state = 1;
+    } catch (...) { d->state = -1; } }).detach(); } catch (...) { d->state = -1; }      /* out of memory: no fight, not a crash */
+}
+extern "C" int tod_guest_state(void)
+{
+    if (s_guest_state != 1) return s_guest_state;
+    if (!guest_ok()) return 1;
+    if (!gp(s_guest_ent) || vm_read32(s_guest_ent + 0x64) != s_guest_handle) return 2;
+    const uint32_t o = vm_read32(s_guest_ent + 0x40);
+    return gp(o) && vm_read32(o) == kSlagVt && vm_read32(o + 0xA8) == 0x10 ? 2 : 1;      /* Slag's state 10 = he dies */
+}
+extern "C" void tod_cheat_enqueue(const char* cmds);
+extern "C" void tod_guest_ask(const char* cmd) { s_guest_asked = true; tod_cheat_enqueue(cmd); }
+extern "C" void tod_guest_forget(void) { s_guest_state = 0; s_guest_asked = false; }
+/* a save is loading: nobody is to be made any more, and the files are of no more use (guest_watch forgets what was imported) */
+extern "C" void tod_guest_cancel(void) { tod_guest_forget(); g_tod_disc.reset(); }
+/* Captain Slag has no script here (slagfight.lua of his level): he is woken, and again each time he has gone back to where he was
+ * made after losing a part of his life, when his level sends its waves of pirates. States (object+A8): 1 asleep, D waits, 10 dies.
+ * +790 is the level's point he jumps to, +6BC the path he walks between attacks: numbers of his own level, given here anew. The
+ * points are the arena's; the path is ours (its number is a distance from the table of paths, so it can be anywhere). */
+static void guest_slag()
+{
+    static uint32_t s_seen, s_was, s_mem, s_woken;
+    static uint64_t s_since;
+    const uint32_t o = s_guest_state == 1 && gp(s_guest_ent) && vm_read32(s_guest_ent + 0x64) == s_guest_handle ? vm_read32(s_guest_ent + 0x40) : 0;
+    if (!gp(o) || vm_read32(o) != kSlagVt) { s_seen = 0; return; }
+    const uint64_t now = GetTickCount64();
+    const uint32_t st = vm_read32(o + 0xA8);
+    if (s_seen != s_guest_handle) {
+        s_seen = s_guest_handle; s_was = ~0u;
+        const uint32_t pts = vm_read32(0x10723AC0u), paths = vm_read32(0x10723AD4u);
+        const float x = rf(s_guest_ent + 0x30), y = rf(s_guest_ent + 0x34), z = rf(s_guest_ent + 0x38);
+        std::vector<std::pair<float, uint32_t>> near_;                    /* the floor points around the middle of the ring, where he is made */
+        for (uint32_t n = 0; gp(pts) && n < 400; n++) {
+            const float px = rf(pts + n * 0x90 + 0x30), py = rf(pts + n * 0x90 + 0x34), pz = rf(pts + n * 0x90 + 0x38), d = hypotf(px - x, pz - z);
+            if (!(fabsf(px) < 1e5f && fabsf(py) < 1e5f && fabsf(pz) < 1e5f)) break;
+            if (d >= 5 && d < 14 && fabsf(py - y) < 1.5f) near_.push_back({ d, n });
+        }
+        std::sort(near_.begin(), near_.end());
+        const uint32_t many = (uint32_t)near_.size(), use = (std::min)(many, 12u);      /* the path: 12 of them, from the nearest to the farthest */
+        if (!s_mem) s_mem = guest_alloc(0x1000);
+        vm_write32(o + 0x790, ~0u); vm_write32(o + 0x6BC, ~0u);           /* -1 = none, for the game too: never his own level's numbers in the arena's tables */
+        if (!near_.empty()) vm_write32(o + 0x790, near_[0].second);
+        if (gp(s_mem) && !near_.empty() && gp(paths) && !((paths | s_mem) & 15)) {
+            for (uint32_t k = 0; k < 0x40; k += 4) vm_write32(s_mem + k, 0);
+            vm_write32(s_mem + 4, s_mem + 0x20);                          /* path: +4 its points (16-bit numbers), +A how many */
+            vm_write16(s_mem + 0xA, (uint16_t)use);
+            for (uint32_t k = 0; k < use; k++) vm_write16(s_mem + 0x20 + 2 * k, (uint16_t)near_[k * many / use].second);
+            vm_write32(o + 0x6BC, (uint32_t)((int32_t)(s_mem - paths) >> 4));
+        }
+        fprintf(stderr, "[slag] made at %.1f %.1f %.1f: %u points, jump %d, path %d\n", x, y, z, many, (int)vm_read32(o + 0x790), (int)vm_read32(o + 0x6BC));
+    }
+    if (st != s_was) {
+        fprintf(stderr, "[slag] state %u -> %u life %.1f/%.1f phase %d at %.1f %.1f %.1f\n", s_was, st, rf(o + 0x334), rf(o + 0x338), (int)vm_read32(o + 0x6A8),
+                rf(s_guest_ent + 0x30), rf(s_guest_ent + 0x34), rf(s_guest_ent + 0x38));
+        s_was = st; s_since = now; s_woken = 0;
+    }
+    if ((st != 1 && st != 0xD) || now - s_since < 3000 || s_woken >= 5) return;
+    s_since = now;
+    if (++s_woken == 5) fprintf(stderr, "[slag] still in state %u after 5 calls: left alone\n", st);
+    const uint32_t sp = ((uint32_t)g_active_ctx->gpr[1] - 0x1000u) & ~0xFu;
+    for (uint32_t k = 0x40; k <= 0x400; k += 0x10) vm_write64(sp - k + 0x28, kSlagToc);   /* frames reload r2 from +0x28 */
+    tod_gcall_toc([](ppu_context* c) { c->ctr = 0x0003C8A0u; ps3_indirect_call(c); }, kSlagToc, o, 0);      /* captainslag_wakeup */
+}
+/* Every poll: the level he was brought to has been left or loaded again, by whatever way (a save, another fight, the teleport). */
+static void guest_watch()
+{
+    if (!s_guest_slot || !guest_ok()) return;
+    char at[64] = { 0 };
+    if (g_rsx_level_hook) g_rsx_level_hook(at, sizeof at);
+    if (!*at) return;                                  /* no name for a moment (a movie, a menu): not a level change */
+    const bool left = _stricmp(at, s_guest_host.c_str()) != 0;
+    const uint32_t arr = vm_read32(0x8AFE5Cu - 0x5B10);
+    if (!left && gp(arr) && vm_read32(arr + s_guest_slot * 4) == s_guest_cls) return;
+    fprintf(stderr, "[guest] import forgotten (%s)\n", left ? "level left" : "level loaded again");
+    import_forget();
+    s_guest_slot = s_guest_cls = 0;
+    if (left) { s_guest_state = 0; g_tod_disc.reset(); }
+}
+extern "C" void tod_guest_leave(void)
+{
+    if (s_guest_slot) import_forget();
+    s_guest_slot = s_guest_cls = 0; s_guest_bad = false;
+    tod_guest_cancel();
+}
+extern "C" int tod_cheat_spawn_ring(unsigned idx, unsigned n, float dist, uint32_t (*out)[2], int max)
+{
+    uint32_t h = 0;
+    if (!guest_ok() || !player_ent(&h)) return 0;
+    uint32_t saved[16][3];
+    memcpy(saved, s_xwatch, sizeof saved);
+    const uint32_t saved_n = s_xwatch_n;
+    const double saved_t = s_xwatch_t;
+    s_xwatch_n = 0;
+    char cmd[48];
+    static const bool arena = [] { char v[4]; return !(GetEnvironmentVariableA("TOD_WAVES_ARENA", v, sizeof v) == 1 && v[0] == '0'); }();
+    snprintf(cmd, sizeof cmd, "spawn=%u:%u:%.1f%s", idx, n < 16 ? n : 16, dist, arena && idx != s_guest_slot ? ":FFFFFFFF" : "");   /* the boss brought into the arena (guest=) keeps the way it was proven with */   /* made as the game's arena does: a copy of a placed enemy often stands still (Iris, Zordoom). TOD_WAVES_ARENA=0 = a copy */
+    run_oneshot(cmd, h, 0);
+    int got = 0;
+    for (uint32_t i = 0; i < s_xwatch_n && got < max; i++, got++) { out[got][0] = s_xwatch[i][0]; out[got][1] = s_xwatch[i][1]; }
+    memcpy(s_xwatch, saved, sizeof saved);
+    s_xwatch_n = saved_n;
+    s_xwatch_t = saved_t;
+    return got;
+}
 /* gcall for a function of a module with its own TOC (the UI natives' functions: r2 = 0x88FF38). */
 extern "C" uint64_t tod_gcall_toc(void (*fn)(ppu_context*), uint32_t toc, uint64_t a0, uint64_t a1)
 {
@@ -1787,6 +2314,18 @@ extern "C" uint64_t tod_gcall_toc(void (*fn)(ppu_context*), uint32_t toc, uint64
     g_active_ctx = cur;
     g_trampoline_fn = saved_tf;
     return c.gpr[3];
+}
+/* What Lua enemy_wakeup and enemy_alert do with a moby handle; spawn= does it once, right after making the enemy. */
+extern "C" void tod_cheat_wake(uint32_t handle)
+{
+    const uint32_t toc = kTocLua;
+    void (*const core[2])(ppu_context*) = { func_00277918, func_0027E3A0 };
+    if (!guest_ok() || !handle) return;
+    for (auto fn : core) {
+        const uint32_t sp = ((uint32_t)g_active_ctx->gpr[1] - 0x1000u) & ~0xFu;
+        for (uint32_t o = 0x40; o <= 0x400; o += 0x10) vm_write64(sp - o + 0x28, toc);   /* frames reload r2 from +0x28 */
+        tod_gcall_toc(fn, toc, handle, 0);
+    }
 }
 extern "C" int tod_guest_ok(void) { return guest_ok() ? 1 : 0; }
 extern "C" uint32_t tod_ent_table(uint32_t* count) { const uint32_t T = vm_read32(kEntTab_slot); if (!gp(T)) return 0; *count = vm_read32(T + 0x10); const uint32_t b = vm_read32(T); return gp(b) ? b : 0; }
@@ -1813,8 +2352,13 @@ extern "C" int tod_hero_pos(float* xyz)
     return xyz[0] == xyz[0] && xyz[1] == xyz[1] && xyz[2] == xyz[2];   /* not NaN */
 }
 
+extern "C" int (*g_rsx_hero_pos_hook)(float* xyz);   /* rsx_veg.inc */
+extern "C" int (*g_rsx_world_stopped_hook)(void);   /* rsx_tune.h */
+static int world_stopped(void) { return vm_read32(0x10731D00u) == 2u; }   /* the pause menu or the weapon wheel (tod_waves.cpp) */
 extern "C" void tod_cheat_init(void)
 {
+    g_rsx_hero_pos_hook = tod_hero_pos;
+    g_rsx_world_stopped_hook = world_stopped;
     const char* e = getenv("TOD_CHEAT");
     const char* f = getenv("TOD_CHEAT_FILE");
     s_keys = getenv("TOD_CHEAT_KEYS") != nullptr;
@@ -1826,6 +2370,15 @@ extern "C" void tod_cheat_init(void)
         if (sscanf(w, "%f,%f,%f@%lf", &v[0], &v[1], &v[2], &s) >= 3) {
             char b[96]; snprintf(b, sizeof b, "warp=%.4f:%.4f:%.4f", v[0], v[1], v[2]); s_timed.push_back({ s, b });
         } else fprintf(stderr, "[warp] bad TOD_WARP '%s' (x,y,z@seconds)\n", w);
+    }
+    if (const char* w = getenv("TOD_CHEAT_AT")) {   /* <command>@<seconds>[|...], same clock as TOD_WARP */
+        std::string all(w); size_t i = 0;
+        while (i < all.size()) {
+            size_t e = all.find('|', i); if (e == std::string::npos) e = all.size();
+            const std::string one = all.substr(i, e - i); const size_t at = one.rfind('@');
+            if (at != std::string::npos && at) s_timed.push_back({ atof(one.c_str() + at + 1), one.substr(0, at) });
+            i = e + 1;
+        }
     }
     if (const char* w = getenv("TOD_WARP_MOBY")) {
         unsigned idx = 0; double s = 0; float dist = 2.0f;
@@ -1877,12 +2430,31 @@ extern "C" void tod_cheat_enqueue(const char* cmds)
     if (!s_on.exchange(true)) fprintf(stderr, "[cheat] on: armed at run time (settings page), guest tid=%d\n", s_tid);
 }
 
+/* Ratchet's position (the live entity); 0 when there is none. Guest threads only. */
+extern "C" int tod_player_pos(float p[3])
+{
+    const uint32_t ent = player_ent(NULL);
+    if (!ent) return 0;
+    for (int i = 0; i < 3; i++) {
+        const uint32_t u = vm_read32(ent + 0x30 + 4u * i);
+        memcpy(&p[i], &u, 4);
+        if (!isfinite(p[i])) return 0;
+    }
+    return 1;
+}
+
+/* The queue runs only some seconds after the poller is armed: a feature that must answer at once arms it beforehand. */
+extern "C" void tod_lua_arm(void)
+{
+    if (!s_on.exchange(true)) fprintf(stderr, "[cheat] on: armed at run time (teleport menu, viewer), guest tid=%d\n", s_tid);
+}
+
 /* usr123: queues one Lua chunk (e.g. hero_warp(Ratchet1,Name)) for the guest thread; arms the poller. Thread-safe. */
 extern "C" void tod_lua_enqueue(const char* chunk)
 {
     if (!chunk || !*chunk) return;
     { std::lock_guard<std::mutex> g(s_luaq_mx); s_luaq.push_back(chunk); }
-    if (!s_on.exchange(true)) fprintf(stderr, "[cheat] on: armed at run time (teleport menu), guest tid=%d\n", s_tid);
+    tod_lua_arm();
 }
 
 /* vram124: IN-PROCESS level change that keeps the inventory: the game's own Lua set_level(LEVEL_X) (what the levels' scripts call when the
@@ -1893,12 +2465,27 @@ extern "C" int (*g_rsx_level_hook)(char* out, size_t n);
 namespace { struct LevelGo { int st = 0; std::string lua, folder, spot; double t0 = 0, t_in = 0; } s_go; std::mutex s_go_mx; }
 extern "C" void tod_level_go(const char* level_const, const char* folder, const char* spot)
 {
+    tod_freecam_world_go();                  /* a level never loads in a stopped world */
     std::lock_guard<std::mutex> g(s_go_mx);
     s_go.lua = std::string("set_level(") + level_const + ")"; s_go.folder = folder; s_go.spot = spot ? spot : "";
     s_go.t0 = 0; s_go.t_in = 0; s_go.st = 1;
     if (!s_on.exchange(true)) fprintf(stderr, "[cheat] on: armed at run time (level go), guest tid=%d\n", s_tid);
 }
 extern "C" int tod_level_go_state(void) { return s_go.st; }
+extern "C" void tod_level_go_cancel(void) { std::lock_guard<std::mutex> g(s_go_mx); s_go.st = 0; }
+/* The warps still waiting for a hero: their level was left, or the wait was given up. */
+extern "C" void tod_lua_drop_warps(void)
+{
+    std::lock_guard<std::mutex> g(s_luaq_mx);
+    for (size_t i = s_luaq.size(); i-- > 0;) if (!s_luaq[i].compare(0, 10, "hero_warp(")) s_luaq.erase(s_luaq.begin() + i);
+}
+/* A movie chosen in F5 that has not started yet. */
+extern "C" void tod_lua_drop_movies(void)
+{
+    std::lock_guard<std::mutex> g(s_luaq_mx);
+    for (size_t i = s_luaq.size(); i-- > 0;) if (!s_luaq[i].compare(0, 6, "queue_")) s_luaq.erase(s_luaq.begin() + i);
+}
+extern "C" int tod_lua_waiting(void) { std::lock_guard<std::mutex> g(s_luaq_mx); return !s_luaq.empty(); }
 /* AUTOPILOT (tod_autopilot.cpp): Ratchet's live position (player_ent, ent+0x30); 0 = no Ratchet entity yet. Pad thread. */
 extern "C" int tod_cheat_player_pos(float* xyz)
 {
@@ -2006,6 +2593,15 @@ extern "C" int tod_cheat_state(int id)
 /* Called by host_input() on every pad poll (guest thread, inside cellPadGetData). */
 extern "C" void tod_cheat_poll(int focused)
 {
+    tod_waves_poll();   /* TOD_WAVES: needs no cheat armed */
+    tod_loadout_poll();
+    guest_watch();
+    if (guest_ok()) guest_slag();   /* also with nobody there: it forgets the last one */
+    tod_fight_poll();
+    /* Since when the current hero is there: kept also with no cheat armed, or the first command (a D-pad weapon change)
+     * would wait the 2 s below again. */
+    static std::atomic<uint32_t> s_h_seen{0}; static std::atomic<uint64_t> s_h_at{0};
+    if (const uint32_t hs = hero_handle(); hs != s_h_seen.load()) { s_h_at = GetTickCount64(); s_h_seen = hs; }
     if (!s_on.load(std::memory_order_relaxed)) return;
     bool exp = false;
     if (!s_busy.compare_exchange_strong(exp, true)) return;   /* two polling threads in the same tick */
@@ -2026,7 +2622,7 @@ extern "C" void tod_cheat_poll(int focused)
     if (!hero_handle()) scan_hero(t);
     const uint32_t h = hero_handle();
     static uint32_t lh = 0; static double hero_since = 0;
-    if (h != lh) { fprintf(stderr, "[cheat] hero handle %08X -> %08X\n", lh, h); lh = h; hero_since = t; }
+    if (h != lh) { fprintf(stderr, "[cheat] hero handle %08X -> %08X\n", lh, h); lh = h; hero_since = h && h == s_h_seen.load() ? ((double)s_h_at.load() - (double)t0) / 1000.0 : t; }
     /* A scan hit can come while the level still loads (found at frame ~430 in
      * the 22/10 sweep, and the weapons call 2 s later killed the process): give
      * it 10 s. The chain and the set_follow_cam hook only appear once loaded. */
@@ -2079,7 +2675,8 @@ extern "C" void tod_cheat_poll(int focused)
                     if (!s_go.spot.empty()) lua_exec("hero_warp(Ratchet1," + s_go.spot + ")");
                     s_go.st = 4; tod_tp_log("[teleport] in-process done\n");
                 }
-            } else if (t - s_go.t0 > 25.0 && !s_go.t_in) { s_go.st = 3; tod_tp_log("[teleport] in-process: level did not change within 25 s ('%s')\n", cur); }
+            } else if (s_go.t_in) { s_go.t_in = 0; s_go.t0 = t;    /* the level was left before it was ready: the timeout starts over */
+            } else if (t - s_go.t0 > 25.0) { s_go.st = 3; tod_tp_log("[teleport] in-process: level did not change within 25 s ('%s')\n", cur); }
         }
     }
     if (ready && guest_ok()) {
@@ -2099,14 +2696,7 @@ extern "C" void tod_cheat_poll(int focused)
             if (FILE* lf = fopen(s_lua_file.c_str(), "rb")) { char b[512]; size_t n; while ((n = fread(b, 1, sizeof b, lf)) > 0) src.append(b, n); fclose(lf); }
             if (!src.empty()) { if (FILE* w = fopen(s_lua_file.c_str(), "wb")) fclose(w); lua_exec(src); } }
     }
-    if (ready && s_god && guest_ok()) {
-        if (const uint32_t hc = health_comp(h, t)) {
-            const uint32_t fl = vm_read32(hc + 0x34);
-            if (!(fl & 4)) { vm_write32(hc + 0x34, fl | 4); fprintf(stderr, "[cheat] god: HC=%08X flags %08X -> %08X\n", hc, fl, fl | 4); }
-            const float cur = rf(hc + 4), mx = rf(hc + 8);
-            if (isfinite(mx) && mx > 0 && cur < mx) wf(hc + 4, mx);
-        }
-    }
+    if (s_god && guest_ok()) god_poll(t);   /* no wait for `ready`: hits landed in the first seconds of a level */
     if (ready && s_refill && !s_god && guest_ok()) {   /* 12/11: hits still land (combat log sees who hit), health refilled 0.2 s later */
         if (const uint32_t hc = health_comp(h, t)) {
             static double low_since = -1;

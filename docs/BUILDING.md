@@ -155,7 +155,7 @@ cd build
 ```
 
 or copy `build\tod.exe`, `SDL2.dll`, `z.dll`, `tod.ini` and the files of `release\` into a folder
-and use `Install.bat` / `Play.bat` as in the release.
+and double-click `tod.exe` as in the release (it asks for the disc the first time).
 
 ## What is where
 
@@ -165,7 +165,7 @@ src\                  the port: main.cpp (loader, frame clock), install\ (disc i
 tools\                lift_ppu.ps1, lift_spu.ps1, lift_dynovl.py, tod_spu.py, self2elf.py, build_win.bat, build_setup.bat (tod_setup.exe), ...
 tools\spu_native\     make_native.py and its helpers: the faster animation and collision code, made from your own copy
 tools\analysis\       small read-only analysis helpers used while reverse engineering (need your own extracted data)
-release\              Install.bat, Play.bat and the PowerShell scripts shipped in the release zip
+release\              Update.bat (+ tools\update.ps1) and Play.bat (a shortcut kept for the updater of 1.1-1.3)
 docs\                 developer notes (partly in Italian): SPU inventory, raw SPU collision programs, frame rate, camera, textures...
 third_party\imgui\    Dear ImGui 1.92.9b (MIT)
 ps3recomp\            git submodule: the recompiler and runtime (fork of soyjxck/ps3recomp, MIT)

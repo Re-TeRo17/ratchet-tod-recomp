@@ -206,7 +206,7 @@ bool walk(Iso& iso, uint32_t lba, uint32_t len, const std::string& prefix, bool 
 bool list_iso(const fs::path& p, std::vector<DiscFile>* files, std::string* err)
 {
     Iso iso;
-    iso.f.open(p, std::ios::binary);
+    iso.f.open(todsetup::long_path(p), std::ios::binary);
     if (!iso.f) {
         *err = "the disc image could not be opened";
         return false;
@@ -262,7 +262,7 @@ bool list_folder(const fs::path& p, std::vector<DiscFile>* files, std::string* e
  * decrypted image has zeros there. */
 bool iso_has_region_table(const fs::path& p)
 {
-    std::ifstream f(p, std::ios::binary);
+    std::ifstream f(todsetup::long_path(p), std::ios::binary);
     uint8_t s[kSector];
     if (!f || !f.read((char*)s, sizeof s)) return false;
     const uint32_t n = tod_be32(s);
@@ -295,7 +295,7 @@ bool read_disc_file(const Disc& disc, const std::string& path, std::vector<uint8
     if (!f || f->size > (256u << 20)) return false;
     out->resize((size_t)f->size);
     if (disc.is_iso) {
-        std::ifstream in(disc.source, std::ios::binary);
+        std::ifstream in(todsetup::long_path(disc.source), std::ios::binary);
         if (!f->more.empty()) {
             uint64_t at = 0;
             for (const auto& x : f->more) {
@@ -321,7 +321,7 @@ bool open_disc(const fs::path& source, Disc* disc, std::string* err)
     std::error_code ec;
     disc->source = source;
     disc->files.clear();
-    disc->is_iso = fs::is_regular_file(source, ec);
+    disc->is_iso = fs::is_regular_file(todsetup::long_path(source), ec);
     if (!disc->is_iso) {
         /* The folder that holds PS3_GAME; accept PS3_GAME itself too. */
         if (!fs::exists(source / "PS3_GAME", ec) && fs::exists(source / "PARAM.SFO", ec) &&
@@ -397,7 +397,8 @@ bool open_disc(const fs::path& source, Disc* disc, std::string* err)
     }
     Sha256 s;
     s.update(eboot.data(), eboot.size());
-    if (s.hex() != kEbootBinSha256) {
+    const std::string got = s.hex();
+    if (got != kEbootBinSha256) {
         if (encrypted_hint) {
             *err = kEncMsg;
             return false;
@@ -408,6 +409,7 @@ bool open_disc(const fs::path& source, Disc* disc, std::string* err)
                      "another release: decrypt it with the key of the European disc BCES00052 "
                      "(for example with PS3 Disc Dumper)."
                    : "this folder's EBOOT.BIN does not match the supported release (BCES00052 v01.00).";
+        *err += " (EBOOT.BIN found: " + std::to_string(eboot.size()) + " bytes, SHA-256 " + got + ")";
         return false;
     }
     return true;
@@ -420,7 +422,7 @@ bool copy_disc(const Disc& disc, const fs::path& dest, const std::function<bool(
     fs::create_directories(dest, ec);
     std::ifstream iso;
     if (disc.is_iso) {
-        iso.open(disc.source, std::ios::binary);
+        iso.open(todsetup::long_path(disc.source), std::ios::binary);
         if (!iso) {
             *err = "the disc image could not be opened";
             return false;

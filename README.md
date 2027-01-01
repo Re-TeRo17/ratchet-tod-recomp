@@ -9,7 +9,7 @@ Direct3D 12, up to 4K and 60 fps.
 
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-blue)
 ![Renderer](https://img.shields.io/badge/renderer-Direct3D%2012-green)
-![Version](https://img.shields.io/badge/version-1.3.0-orange)
+![Version](https://img.shields.io/badge/version-2.0.0-orange)
 ![Game](https://img.shields.io/badge/game-BCES00052%20(EU)-lightgrey)
 ![License](https://img.shields.io/badge/license-MIT-yellow)
 [![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/S4jd7643mg)
@@ -49,17 +49,34 @@ graphics by Direct3D 12. There is no emulation at run time.
 **Nothing of the game is in this download.** You need your own copy of the game (the disc). The
 installer takes it from there.
 
-**Version 1.3.0 is out** (17 November 2026): renderer speed-ups for big fights, QUIT in the menus, a new
-save picker, the game's own font in the port's menus, a difficulty selector (medium by default), R1/R2 and
-L1/L2 swaps, and new options (combat log, all weapons in shops, barefoot Ratchet). It also fixes the decrypter minigame above 60 fps, the
-missing HUD ring on Windows 10, the vendor menu flicker, the ultrawide movies and cutscene bars, the
-keyboard prompts after a remap, the Rykan V movie fog and the installer with long paths. See the [changelog](CHANGELOG.md). **The whole game
-has been played from start to finish on 1.3.0.** Thank you to the project's [supporters](#supporters)!
+**Version 2.0.0 is out** (1 January 2027): the last big release. It fixes weapons that did no damage and the
+freeze while loading animations, installs from `tod.exe` without `.bat` files, and adds a page of
+optional **remastered effects**. See the [changelog](CHANGELOG.md). Thank you to the project's
+[supporters](#supporters)!
+Version 1.3.0 (17 November 2026) added renderer speed-ups for big fights, QUIT in the menus, a new save
+picker and the difficulty selector.
 Version 1.2.1 (8 November 2026) added real ultrawide and the PC settings in the game's own Options menu.
 Version 1.2.0 (7 November 2026) made the frame rate much steadier. Version 1.1 (4 November 2026) added a save slot list and the
 missing level voices. Version 1.0 was the first public release (2 November 2026; development started
 on 20 October 2026). The game can be played from start to finish, but the port is not finished: see
 [Status](#status) and [Known issues](#known-issues) before you start.
+
+## What's new in 2.0.0
+
+- **Remastered effects**, a new page in the options menu and in F1, everything off by default and applied
+  at once: metal, water, ice and glass, fire, sparks, smoke, foliage, stone and cloth, eyes, sky, snow and
+  rain, reflections on shiny floors, light shafts, contact shadows, depth of field, motion blur, film
+  grain. They cost graphics card time.
+- **Weapons that did no damage** and **the freeze while loading animations** are fixed.
+- **No more `Install.bat` and `Play.bat`:** start `tod.exe`; the first time it installs the game.
+- **FSR 1 and FSR 2 upscaling**, field of view, free camera with photo mode (F6), direct mouse camera, controller motion sensors,
+  weapon change with the D-pad, subtitles without the dark box, enemy waves, Mr. Zurkon as a weapon: all
+  off by default. The motion sensors were tried with a DualSense only.
+- **Boss fights and loadout** in F1: fight a boss again with the armor, health and weapons you pick. The game
+  does not save while a picked loadout is on. **F5** (teleport, off by default) also plays 69 cutscenes and movies.
+- **Older processors:** on a CPU without AVX2 the game picks a compatible executable by itself.
+- **Removed:** the experimental ray-traced ambient occlusion and screen-space reflections, replaced by the
+  remastered effects. Old lines in `tod.ini` do no harm.
 
 ## What's new in 1.3.0
 
@@ -115,8 +132,8 @@ on 20 October 2026). The game can be played from start to finish, but the port i
   with MSAA x8, 1.2.0 averages 59 fps on Cobalia, 57 in fights on Rykan V and on the Apogee Space
   Station, and 54 in the busiest fights in Metropolis (it was about 31 there in 1.0). Details:
   [Features: Performance](docs/FEATURES.md#performance) and [Known issues](#known-issues).
-- **Character ground shadows are back**, with reworked shadow bias. Optional **ray-traced ambient
-  occlusion** (experimental) on DXR 1.1 graphics cards.
+- **Character ground shadows are back**, with reworked shadow bias.
+- **Optional remastered effects** (off by default): metal, water, ice, fire, sky, foliage and more.
 - **In-game settings page** (F1, or hold SELECT on a controller): resolution, window mode, VSync, FPS
   limit, anti-aliasing, game language, button prompts, and a **Controls** tab to rebind every key and
   mouse button.
@@ -182,12 +199,12 @@ link and it can be added here.</sub>
 
 ## Quick start
 
-1. **Download** `tod-recomp-1.3.0-win64.zip` from the
+1. **Download** `tod-recomp-2.0.0-win64.zip` from the
    [Releases](https://github.com/Re-TeRo17/ratchet-tod-recomp/releases) page and unzip it anywhere
    except `Program Files`.
-2. Run **`Install.bat`**, pick your **decrypted** `.iso` or disc folder (European disc, BCES00052) and
+2. Start **`tod.exe`**, pick your **decrypted** `.iso` or disc folder (European disc, BCES00052) and
    press **Install**.
-3. Press **Play** (or run **`Play.bat`** any time later).
+3. When it is done the game starts. Later, just start `tod.exe`.
 4. Press **F1** in the game for the settings page. Later, run **`Update.bat`** to get new versions.
 
 More detail in [Installing](#installing); your disc must be one of the
@@ -198,8 +215,8 @@ More detail in [Installing](#installing); your disc must be one of the
 | | |
 |---|---|
 | OS | Windows 10 or 11, 64-bit |
-| CPU | **AVX2, FMA and BMI1/BMI2** (Intel Haswell / 4th gen Core or newer, any AMD Ryzen). On older CPUs the game shows a message at start saying the CPU is not supported. A fast 6+ core CPU matters most: the game's SPU code runs on your CPU cores. |
-| GPU | Direct3D 12 (feature level 12_0). Optional ray-traced ambient occlusion needs DXR 1.1 (RTX 20 / RX 6000 or newer). 8 GB of video memory is comfortable at 1080p-1440p. |
+| CPU | 64-bit. With **AVX2, FMA and BMI1/BMI2** (Intel Haswell / 4th gen Core or newer, any AMD Ryzen) the fast version runs; older CPUs get a slower compatible one by themselves (SSE4.2 needed: Intel 1st gen Core, AMD FX, or newer; not tested on a real old CPU). A fast 6+ core CPU matters most: the game's SPU code runs on your CPU cores. |
+| GPU | Direct3D 12 (feature level 12_0). 8 GB of video memory is comfortable at 1080p-1440p. |
 | RAM | 16 GB recommended |
 | Disk | About 24 GB free for the installed game files, plus a little for shader caches and saves |
 | Software | [Microsoft Visual C++ Redistributable 2015-2022 (x64)](https://aka.ms/vs/17/release/vc_redist.x64.exe) (most PCs already have it) |
@@ -230,17 +247,17 @@ welcome.
 
 ## Installing
 
-1. Download `tod-recomp-1.3.0-win64.zip` from the
+1. Download `tod-recomp-2.0.0-win64.zip` from the
    [Releases](https://github.com/Re-TeRo17/ratchet-tod-recomp/releases) page and unzip it
    anywhere you like **except** `Program Files` (the game writes its saves and shader cache next to
    `tod.exe`). About 24 GB must be free on that drive.
-2. Run **`Install.bat`**. (You can also drag the `.iso` or the disc folder onto `Install.bat`.)
+2. Start **`tod.exe`**: without an installed game it opens the installer.
    - Choose your decrypted `.iso` (button ".iso...") or the disc folder ("Folder...").
    - The installer checks that it is the right disc and says so in green.
    - Choose the **game language** (default English; you can change it later in the game with F1).
    - Press **Install**. It copies the disc into the `game` folder and makes `elf\EBOOT.ELF` from the
      disc's `EBOOT.BIN`. It takes a few minutes. Nothing leaves your PC.
-3. Press **Play** (or run **`Play.bat`** any time later).
+3. The game starts when the installation is done. Later, just start `tod.exe`.
 
 Windows SmartScreen may warn the first time because the program is not signed: "More info", then
 "Run anyway". Some antivirus programs flag unsigned freshly built executables; the source code is
@@ -253,15 +270,15 @@ installed files are in [docs/SETTINGS.md](docs/SETTINGS.md#installer-updates-and
 
 **Updating from an older version:** from 1.1 on, run **`Update.bat`** in the game folder: it checks
 GitHub, asks before doing anything, downloads the new version and replaces only the port's files. To
-update by hand instead (and to go from 1.0 to 1.3.0, since 1.0 has no `Update.bat`):
+update by hand instead (and to go from 1.0 to 2.0.0, since 1.0 has no `Update.bat`):
 
 1. Close the game.
-2. Open the 1.3.0 zip. Inside there is a folder `tod-recomp-1.3.0`: copy **everything inside it** into
+2. Open the 2.0.0 zip. Inside there is a folder `tod-recomp-2.0.0`: copy **everything inside it** into
    your game folder (the one with `tod.exe`). When Windows asks, choose **Replace the files in the
    destination**.
-3. Start the game with `Play.bat` as usual.
+3. Start `tod.exe`.
 
-You do **not** need to run `Install.bat` again: the installed game (`game\`, `elf\`) stays as it is.
+You do **not** need to install again: the installed game (`game\`, `elf\`) stays as it is.
 Your settings (`tod.ini`), your saves (`gamedata\`) and your shader cache (`cache\`) are kept,
 because the download holds `tod.default.ini` instead of `tod.ini` and has no saves or cache in it.
 
@@ -294,11 +311,11 @@ Ally X with SteamOS and GE-Proton 11-12); they are not official support. See als
 Edit `tod.ini` (every line is explained inside), or press **F1** in the game (on a controller: hold
 **SELECT** for two seconds) to open the settings page (tabs): **Video** (internal resolution, window mode and size, VSync, FPS
 limit, anti-aliasing, anisotropic filtering, texture sharpness, shadow and bloom resolution, FPS
-counter, ray-traced ambient occlusion and screen-space reflections, both experimental), **System** (the
+counter), **Remastered effects** (the optional new effects), **System** (the
 **game language**, button prompts, saves folder, update check, DualSense and Xbox trigger options, the
 experimental teleport menu), **Cheats**, **Controls** (keyboard and mouse bindings, mouse camera),
 **Coming soon** (greyed placeholders) and **Credits**. "Apply and save"
-writes `tod.ini`; some rows apply at once, others ("requires restart") at the next start.
+writes `tod.ini`; everything applies at once, except the language (at the next start).
 
 Defaults of this release: 1080p internal resolution (`RSX_SCALE = 1.5`), MSAA x4, anisotropic x16,
 borderless window, VSync on, 60 fps target, English.
@@ -315,7 +332,7 @@ The most used keys:
 | `TOD_FPS_COUNTER` | 0 = off, 1 = FPS, 2 = detailed (FPS, frame time, 1% low of the last 5 s, GPU and CPU load, video memory). |
 | `PS3_LANG` | Game language (text, voices and subtitles), also in F1 > System. |
 
-Everything else (anisotropic filtering, ray-traced ambient occlusion and screen-space reflections,
+Everything else (anisotropic filtering, the remastered effects,
 button prompts, audio latency, save slot list, level streams, the 1.1 and 1.2.0 speed-ups, `TOD_PCORES`,
 shader pre-build, `RSX_CROP_BARS`, update check, `PS3_VFS_ROOT`), the language values and the notes on
 frame rate and shader stutter are in [docs/SETTINGS.md](docs/SETTINGS.md).
@@ -349,7 +366,7 @@ changed in **F1 > Controls** (Enter or click a row, then press the new key), and
 | Boot, menus, saving and loading | Works |
 | Playing through the planets | Works. The whole game has been played from start to finish on 1.3.0 |
 | Frame rate | 60 fps in most places at 1080p. At 4K with MSAA x8 on an RTX 3070 / Ryzen 5 3600 (1.2.0): average 59 fps over a 14-minute session at Sargasso, 57 fps in a heavy fight at Rykan V; the busiest fights (more than about 3000 draws per frame) can drop to about 50 fps |
-| Graphics | Direct3D 12 renderer, any internal resolution, MSAA/FXAA, anisotropic filtering, optional ray-traced ambient occlusion. A Vulkan renderer exists but is experimental (`RSX_BACKEND = vulkan`) |
+| Graphics | Direct3D 12 renderer, any internal resolution, MSAA/FXAA, anisotropic filtering, optional remastered effects (Direct3D 12 only). A Vulkan renderer exists but is experimental (`RSX_BACKEND = vulkan`) |
 | Audio and music | Works. Low-latency output is off by default for stability |
 | Cutscenes / movies | Play (the game's own video decoder) |
 | Controllers | Works (Xbox, PlayStation, Switch pads); the button icons follow the pad. DualSense adaptive triggers per weapon (not yet tested on many pads) |
@@ -363,25 +380,29 @@ changed in **F1 > Controls** (Enter or click a row, then press the new key), and
 
 ## Known issues
 
-Version 1.3.0 has been played from start to finish, but a few rough edges remain.
-Everything below is on the list for the next updates. If you run into something that is not here,
+A few rough edges remain. If you run into something that is not here,
 please [report it](#reporting-bugs).
 
 - **The very busiest fights can still drop below 60 fps.** On the reference PC (Ryzen 5 3600 + RTX
   3070, 4K with MSAA x8) most of the game holds 59-60 fps, but scenes with more than about 3000 draws
   per frame (big fights in Metropolis, for example) can drop to about 50. They are limited by the CPU,
   so a lower resolution helps them little.
+- **Reported, but never reproduced here** (a log helps: `log\tod.log`, plus the planet and what you were doing):
+  a crash in the Clank section on Fastoon (#40); walking bird enemies on Fastoon that may take no explosion
+  damage (#46); some screens in levels that may flicker; plants that disappear.
+- **Borderless window:** the game got stuck twice while starting, out of a very large number of starts. The
+  cause is unknown. If it happens, close it and start it again.
 - **Video memory:** if other programs use a lot of the GPU's memory, Windows gives the game less, and a
   short stutter can happen when a heavy scene starts.
-- **Kreeli Comet:** Clank and the key may flicker.
-- **The port's own menus have no sounds** (the game's menus do).
-- **Barefoot Ratchet** (`TOD_BAREFOOT`) needs a restart and only works with the base suit.
+- **The port's own windows** (F1, F5, yes/no boxes, save list) have no sounds.
+- **Barefoot Ratchet** (`TOD_BAREFOOT`) only works with the base suit.
 - **Some frame drops are left in the heaviest fights:** 60 fps is not yet rock solid at 4K with MSAA x8.
+  With every remastered effect on as well, a very crowded fight can need more than 8 GB of video memory: on an 8 GB
+  card use MSAA x4.
 - **Combat log** (`TOD_COMBAT_LOG`) is a beta.
 - **The game's own dynamic difficulty** (`TOD_DIFF_LOCK = 0`) still climbs too fast; by default the
-  difficulty stays at the level picked in GAME OPTIONS. A fix is planned.
+  difficulty stays at the level picked in GAME OPTIONS.
 - **Clank's rocket boost:** its smoke can appear late the first time it is used.
-- **Clank on Ratchet's back** may disappear for a moment at some camera angles (being looked at).
 - **Short pauses** on autosave (about 0.4 s, down from 0.6 s) and while a level or a cutscene loads.
 - **Audio:** an occasional short crackle, mostly while the frame rate dips or an area loads. Raising
   `AUDIO_LATENCY_MS` in `tod.ini` (for example to 48) may help.
@@ -391,12 +412,10 @@ please [report it](#reporting-bugs).
   of Ratchet, enemies and allies in long fights is fixed in 1.2.0). (Small plants and crates casting no shadow is how the PS3 original looks
   too.)
 - **Very long sessions:** a rare freeze has been reported after many hours of play. 1.2.0 fixes two
-  causes of freezes (Intel hybrid CPUs, and the character animation job getting stuck); if it still
+  causes of freezes (Intel hybrid CPUs, and the character animation job getting stuck) and 2.0.0 one more
+  (a background job holding the animation job back); if it still
   happens to you, please send `log\tod.log` and `log\tod_v2_*.jsonl`. Saving now and then is a good
   habit.
-- **CPUs without AVX2** (Intel 3rd gen and older) are not supported yet
-  ([#7](https://github.com/Re-TeRo17/ratchet-tod-recomp/issues/7),
-  [#15](https://github.com/Re-TeRo17/ratchet-tod-recomp/issues/15)).
 - **Experimental option**, off by default: the mouse camera (`TOD_MOUSE`: it
   drives the right stick, so its top speed is the game's Camera Speed option). See
   [Features](docs/FEATURES.md#experimental-options-off-by-default).
@@ -410,13 +429,8 @@ filing a new report.
 
 ## Roadmap
 
-What comes next. Plans, not promises: there are no dates.
-
-- **DLSS and FSR** (planned): upscaling, so 4K and high frame rates fit on more graphics cards.
-- **Ray tracing** (planned): ray-traced lighting effects on top of the original look, as an option.
-- **Visual fixes** (in progress): the problems listed under [Known issues](#known-issues), starting with
-  the Clank flicker at Kreeli Comet.
-- **Simpler installer** (planned): install and update with one program, without the `.bat` files.
+Version 2.0.0 is meant to be the last big release: what was planned and worked is in it. Serious bugs
+can still get a fix. HDR and a native Linux or Mac build are not planned.
 
 News: [@Re_TeRo17 on X](https://x.com/Re_TeRo17) and the [Discord](https://discord.gg/S4jd7643mg).
 
@@ -429,7 +443,7 @@ of this you include, the faster it can be fixed:
 1. **What happened**, what you expected, and **where** (planet / level name, what you were doing).
 2. **A screenshot or short clip** if it is visual (Windows' Win+Alt+PrtScn or Xbox Game Bar, or
    `Win+Shift+S`).
-3. **Your setup**: Windows version, CPU, GPU and driver version, RAM, the release version (1.3.0), and
+3. **Your setup**: Windows version, CPU, GPU and driver version, RAM, the release version (2.0.0), and
    which disc dump you used (decrypted `.iso` or folder).
 4. **Your settings**: attach `tod.ini` (resolution scale, MSAA, FPS limit, language...).
 5. **The log**: `log\tod.log` from right after the problem (before you start the game again: the
@@ -477,6 +491,10 @@ A big thank you to the people who support the project on Buy Me a Coffee:
 - [RACiT](https://github.com/HighDrexler/RACiT) by HighDrexler: the DualSense trigger effects and the
   Discord Rich Presence code are adapted from it (MIT).
 - Other third-party components and their licences: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+### Projects based on this one
+
+- [RC-tod-nx](https://github.com/R3nno/RC-tod-nx) by R3nno, which uses this port as its base.
 
 ## Legal
 

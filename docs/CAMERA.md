@@ -7,6 +7,11 @@ TOC: `0x88FF38` (camera, input, opzioni), `0x89FF20` (binding Lua), `0x8AFE5C` (
 
 ## 1. FOV
 
+**27/12, seen in game (replaces the patch point proposed below):** the projection is built in `func_00598318` (near, far, horizontal
+angle in degrees, aspect), only when the angle changes. Callers by `lr`: `0x639790`/`0x6397B8` play (main and second camera),
+`0x6A534` back to play, `0x6A46C` cutscenes, `0x2215BC` / `0x220EC0` keep the camera's angle and put it back. `TOD_FOV` hooks it in
+`src/stubs/aspect_hor.cpp`.
+
 **`set_follow_cam(hero, dist, pitch, fov, height)`: confermato.** Nei `.lua` di `global_cached.psarc` (station, enemy1, gelatonium, arena,
 meridian b1_start_cam_check, metropolis cameras, rykan main...) le chiamate sono `set_follow_cam(Ratchet1, 7.5, 12, 75.5, 1.65)`; `fov` va da
 75.5 a 90 (meridian: 90/85). MOLTE chiamate usano solo 3 argomenti (`set_follow_cam(Clank1, 3, 20)`, boss_camera, stratus enemy):
@@ -31,7 +36,7 @@ Pipeline FOV (alta confidenza sul flusso, media sulle unita'):
 2. `func_0006D850` (stub `0x252CF8`; chiamata da `0x713B0 @0x715F8` e da `get_follow_cam_fov`): smorza `cam+0x60` verso `cam+0x134`
    con `func_000107C0(cur,target,0,0,0,dt)`, dt = `[0x10731D00]+0xA4`. **`cam+0x60` = FOV corrente in gradi.** Il fallback (nessun fov nello script) e' il valore iniziale
    scritto dal costruttore `func_0006EC40` (`stfs f1,0x60(r31)` dopo una chiamata virtuale `0x6ECEC`).
-3. **`func_0006CEE8`** (OPD 0x85C2F8, sync camera di gioco -> camera di render): `r7 = *(r3+0x6C)` (stub `0x10620 -> 0x63BF80`);
+3. (Runs ms1/ms2, 22/12: this function never ran in play, so it is NOT the funnel of all the cameras; the camera on screen is the matrix at 0x1072BB80+0xD0.) **`func_0006CEE8`** (OPD 0x85C2F8, sync camera di gioco -> camera di render): `r7 = *(r3+0x6C)` (stub `0x10620 -> 0x63BF80`);
    `0x6CFB8: lfs f1,0x60(r7)`; `0x6CFBC: fmuls f0,f1,f6` con `f6 = 0.0174533` (deg->rad, TOC `0x88ABE8`); `0x6CFC4: stfs f0,0xB0(r29)`
    = **FOV in radianti della camera di render** (`+0xB4 = r7+0x5C` salvato accanto, probabile aspect/altro). Letto poi da `func_0006D010` (0x6D0EC)
    e `func_00061478` (0x61558), cioe' costruzione frustum/proiezione. Non ho trovato un `tan` esplicito (e' in libm inline o nella

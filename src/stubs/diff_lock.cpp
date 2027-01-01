@@ -1,5 +1,5 @@
 /*
- * diff_lock.cpp (16/11) -- TOD_DIFF_LOCK: hold the game's dynamic difficulty at the TOD_DIFFICULTY level.
+ * diff_lock.cpp (16/11) -- TOD_DIFF_LOCK: lock the game's dynamic difficulty at medium.
  *
  * The game keeps a difficulty struct S = [r2-0xEA8] (0x101E8D70 seen) and a tuning table T = [r2-0xEA0]+0x10000.
  * func_002CDDA8 rebuilds the multipliers from the rating r = max(0, S+0 + S+4): ratio = (r - T.FA8 centre) / T.FA8,
@@ -12,9 +12,10 @@
  * game itself computes its medium multipliers (ratio 0), then puts the real inputs back: the clock keeps running and
  * turning the lock off returns the real value at the next call.
  *
- * TOD_DIFF_LOCK = 1 medium (default since 1.3.0: the dynamic rating climbs to the top even in slow play; the clock
- * input is still to fix), 0 = the game's own dynamic difficulty. TOD_DIFFICULTY (1.3.0: a 5-step slider in GAME
+ * TOD_DIFF_LOCK = 1 medium (default since 16/11, Ren: the dynamic rating climbs to the top even in slow play; the clock
+ * input is still to fix), 0 = the game's own dynamic difficulty. TOD_DIFFICULTY (17/11, Ren: a 5-step slider in GAME
  * OPTIONS, medium in the middle) picks the locked rating: story 0, easy 2.5, medium 5 (unset), hard 7.5, extreme 10,
+ * TOD_DIFF_TRACE=1 (22/12) traces the play clock (trace_clock below).
  * i.e. enemy damage x0.5 .. x2 and hero damage x2 .. x0.5 with the stock difficulty.csv. TOD_DIFF_LOG=1 logs "[diff]" when the unlocked rating or multipliers change.
  * Read every 30 frames by the func_002CE5F0 wrapper below, which rebuilds the multipliers at once on a change, so the
  * GAME OPTIONS row / tod.ini / the F1 page change it live (applied when the game runs again after the pause menu).
@@ -48,7 +49,7 @@ static void wrf(uint32_t a, float f)
     vm_write32(a, v);
 }
 
-static bool lock = true, log_on = false;
+static bool lock = true, log_on = false, trace_on = false;
 static float level = 1.f; // the locked rating as a fraction of the centre: 0 story .. 1 medium .. 2 extreme
 
 /* Reads TOD_DIFF_LOCK / TOD_DIFFICULTY / TOD_DIFF_LOG; true when the lock or the level changed. */
@@ -56,11 +57,13 @@ static bool read_env()
 {
     /* The menu changes these with _putenv_s from the window thread: the CRT getenv pointer can be freed under us, so read the
      * process environment (kept in step by _putenv_s, locked by the OS) into local buffers. */
-    char le[8] = "", d[16] = "", lg[8] = "";
+    char le[8] = "", d[16] = "", lg[8] = "", tr[8] = "";
+    GetEnvironmentVariableA("TOD_DIFF_TRACE", tr, sizeof tr);
+    trace_on = tr[0] == '1';
     GetEnvironmentVariableA("TOD_DIFF_LOCK", le, sizeof le);
     GetEnvironmentVariableA("TOD_DIFFICULTY", d, sizeof d);
     GetEnvironmentVariableA("TOD_DIFF_LOG", lg, sizeof lg);
-    const bool l = le[0] != '0'; // on unless "0"
+    const bool l = le[0] != '0'; // on unless "0" (Ren 16/11)
     float lv = 1.f;
     if (!_stricmp(d, "story")) lv = 0.f;
     else if (!_stricmp(d, "easy")) lv = 0.5f;
@@ -74,9 +77,65 @@ static bool read_env()
     return changed;
 }
 
+/*
+ * TOD_DIFF_TRACE=1 (22/12, step 23): read-only trace of the play clock, to see why the unlocked rating climbs.
+ * The game's clock, from the lifted code: func_002CE5F0, each frame, takes dt = [0x10731DA4] (the Timer's clock 3) off two
+ * countdowns in cur = [r2-0xEA4]: +8 input (10 s, reloaded by hero movement) and +0xC fire (300 s, reloaded by shots); only
+ * while both are > 0 it adds dt to the current segment's time. A segment that the game marks complete (func_002CE2F8) adds
+ * that time to cur+0 (the whole expected time instead, if under 10% of it) and the expected time to cur+4; S+0, the
+ * rating, is rebuilt from those two totals (func_002CDF80 / func_002CDC48).
+ * One line per change of level, segment or expected total. "seg closed" is the segment as last seen before the change:
+ * wall and game = real seconds and summed dt over the calls, counted = what the game's own clock reached, no-input /
+ * no-fire = dt lost with that countdown at 0.
+ */
+static void trace_clock(uint32_t r2)
+{
+    struct Seg { uint32_t level, idx; float expected, total_exp, counted; double game, no_input, no_fire; ULONGLONG t0; uint32_t calls; };
+    static Seg seg = {};
+    static bool have = false;
+    auto ok = [](uint32_t a) { return a >= 0x10000 && a < 0x40000000u; };
+    const uint32_t s = vm_read32(r2 - 0xEA8), cur = vm_read32(r2 - 0xEA4), t = vm_read32(r2 - 0xEA0) + 0x10000;
+    const uint32_t blk = vm_read32(r2 - 0xE88), pidx = vm_read32(r2 - 0xE84), game = vm_read32(r2 - 0xD98);
+    if (!ok(s) || !ok(cur) || !ok(t) || !ok(blk) || !ok(pidx) || !ok(game)) return;
+    const uint32_t level = vm_read32(game + 0x906E8), idx = vm_read32(pidx);
+    const uint32_t off = vm_read32(game + 0x906EC); /* non-zero: the game stops tracking (func_002D1830) */
+    const float total_exp = rdf(cur + 4);
+    float counted = 0.f, expected = 0.f;
+    if (level < 20 && idx < 10 && vm_read32(s + 0x20 + idx * 4) != 0xFFFFFFFFu) {
+        const uint32_t id = vm_read32(s + 0x20 + idx * 4);
+        counted = rdf(blk + level * 0x408 + idx * 0x30 + 0x488);
+        if (id < 10) expected = rdf(t - 5596 + level * 0x1E0 + id * 0x30 + 0x20);
+    }
+    const float in_left = rdf(cur + 8), fire_left = rdf(cur + 0xC), dt = rdf(0x10731DA4u);
+    if (!have || level != seg.level || idx != seg.idx || total_exp != seg.total_exp) {
+        const float total = rdf(s + 0x1C), p = total > 0.f ? fminf(fmaxf(total_exp / total, 0.f), 1.f) : 0.f;
+        const float tol = rdf(t + 0xFB0) + p * (rdf(t + 0xFB4) - rdf(t + 0xFB0));
+        if (have)
+            fprintf(stderr, "[diff-trace] seg closed L%u S%u: expected %.0f s, counted %.1f s, game %.1f s, wall %.1f s, "
+                    "calls %u, no-input %.1f s, no-fire %.1f s\n", seg.level, seg.idx, seg.expected, seg.counted, seg.game,
+                    (GetTickCount64() - seg.t0) / 1000.0, seg.calls, seg.no_input, seg.no_fire);
+        fprintf(stderr, "[diff-trace] now L%u S%u (tracking %s): expected %.0f s | totals: counted %.1f s, expected %.1f s, "
+                "tolerance %.0f s (whole game %.0f s) | rating %.2f (clock %.2f trapdoor %.2f)\n", level, idx,
+                off ? "OFF" : "on", expected, rdf(cur + 0), total_exp, tol, total,
+                fmaxf(0.f, rdf(s + 0) + rdf(s + 4)), rdf(s + 0), rdf(s + 4));
+        seg = {};
+        seg.level = level;
+        seg.idx = idx;
+        seg.total_exp = total_exp;
+        seg.t0 = GetTickCount64();
+        have = true;
+    }
+    seg.expected = expected;
+    seg.counted = counted;
+    seg.calls++;
+    seg.game += dt;
+    if (in_left <= 0.f) seg.no_input += dt;
+    if (fire_left <= 0.f) seg.no_fire += dt;
+}
+
 /* func_002CE5F0 runs every frame but calls func_002CDDA8 only when its inputs move, so a change made in the menu would wait
  * for the game's next rebuild. Every 30 frames the settings are read again; on a change the multipliers are rebuilt here at
- * once (a change applies without a restart). The call is made at this function's entry with a copy of
+ * once (17/11, Ren: "si attivi in automatico senza riavviare"). The call is made at this function's entry with a copy of
  * the context, which is put back afterwards: func_002CDDA8 only reads its globals through r2 and keeps below r1. */
 void func_002CE5F0(ppu_context* ctx)
 {
@@ -92,7 +151,9 @@ void func_002CE5F0(ppu_context* ctx)
         }
         first = false;
     }
+    const uint32_t r2 = (uint32_t)ctx->gpr[2];
     func_002CE5F0_lifted(ctx);
+    if (trace_on) trace_clock(r2); /* reads guest memory only */
 }
 
 void func_002CDDA8(ppu_context* ctx)

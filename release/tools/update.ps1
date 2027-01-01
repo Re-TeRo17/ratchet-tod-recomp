@@ -6,7 +6,7 @@
 #>
 param([string]$Zip = '', [string]$Tag = '')
 $ErrorActionPreference = 'Stop'
-$ThisVersion = '1.3.0'
+$ThisVersion = '2.0.0'
 $root = Split-Path $PSScriptRoot -Parent
 $api = 'https://api.github.com/repos/Re-TeRo17/ratchet-tod-recomp/releases/latest'
 $page = 'https://github.com/Re-TeRo17/ratchet-tod-recomp/releases'
@@ -66,8 +66,8 @@ try {
     Expand-Archive -LiteralPath $file -DestinationPath $x -Force
     $top = @(Get-ChildItem $x -Directory)
     $src = if ($top.Count -eq 1 -and -not (Test-Path (Join-Path $x 'tod.exe'))) { $top[0].FullName } else { $x }
-    if (-not (Test-Path (Join-Path $src 'tod.exe')) -or -not (Test-Path (Join-Path $src 'Play.bat'))) {
-        Stop-WithMessage 'The download does not look like a release of the port (no tod.exe / Play.bat). Nothing changed.'
+    if (-not (Test-Path (Join-Path $src 'tod.exe')) -or -not (Test-Path (Join-Path $src 'tod.default.ini'))) {
+        Stop-WithMessage 'The download does not look like a release of the port (no tod.exe / tod.default.ini). Nothing changed.'
     }
     $files = @(Get-ChildItem $src -Recurse -File -Force)
     $keep = @('tod.ini', 'gamedata', 'cache', 'game', 'elf', 'mods', 'log')   # first part of the path, never overwritten
@@ -84,7 +84,7 @@ try {
     $ini = Join-Path $root 'tod.ini'; $def = Join-Path $root 'tod.default.ini'
     if (-not (Test-Path $ini) -and (Test-Path $def)) { Copy-Item $def $ini }
     Write-Host "Updated to $Tag ($n files). Your settings, saves and shader cache were kept." -ForegroundColor Green
-    Write-Host 'Start the game with Play.bat.'
+    Write-Host 'Start the game with tod.exe.'
 } catch {
     Stop-WithMessage "The update failed: $($_.Exception.Message). Your game folder may be partly updated: download the release from $page and unzip it over the folder."
 } finally {

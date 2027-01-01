@@ -286,10 +286,12 @@ static void watch(ULONGLONG now)
 /* Called on every pad poll of the game's main thread (host_input.cpp), also while the F1 page is open. */
 extern "C" void tod_combat_poll(void);   /* combat_log.cpp: XP per weapon (TOD_COMBAT_LOG) */
 extern "C" void tod_zurkon_poll(void);   /* tod_zurkon.cpp: TOD_ZURKON_WEAPON (Mr. Zurkon as a weapon) */
+extern "C" void tod_weapon_opts_poll(void);   /* tod_weapon_opts.cpp: TOD_BUZZ_BOOST, TOD_NANO_NOWAIT */
 extern "C" void tod_ds_poll(int ui_open)
 {
     tod_combat_poll();
     tod_zurkon_poll();
+    tod_weapon_opts_poll();
     static ULONGLONG next = 0, cfg_next = 0;
     const ULONGLONG now = GetTickCount64();
     { static int w = -1; if (w < 0) w = getenv("TOD_DS_WATCH") != nullptr; if (w) watch(now); }

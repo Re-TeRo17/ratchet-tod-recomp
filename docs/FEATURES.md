@@ -18,9 +18,9 @@
   beyond. It is independent of the window size.
 - Anti-aliasing: FXAA or MSAA x2 / x4 / x8. Anisotropic filtering up to 16x.
 - Display modes: windowed (any size), borderless window or exclusive fullscreen; VSync on or off.
-- Optional, experimental **ray-traced ambient occlusion** (DXR 1.1: RTX 20 / RX 6000 series or newer),
-  with three quality levels.
-- Optional, experimental screen-space reflections (off by default, expensive at 4K).
+- Optional **remastered effects** (2.0.0, off by default): water, ice, metal, fire, sparks, foliage, sky,
+  materials, light and camera effects. See [Settings](SETTINGS.md#remastered-effects).
+- Optional FSR 1 or FSR 2 upscaling and a wider field of view (2.0.0).
 - True 4K for the 3D scene: the game's 960x704 scene render is no longer stretched 4/3 in width
   (`RSX_HSTRETCH_FIX`, on by default), so Ratchet and the world are as sharp as the rest of the image.
 - Character ground shadows restored and the shadow bias reworked (polygon offset in the vertex
@@ -100,7 +100,7 @@
 ## Experimental options (off by default)
 
 Both are switched on in `tod.ini` (next to `tod.exe`): remove the `#` at the start of the line and
-set the value, then restart the game (the mouse camera also from F1 > Controls, at once). They are not as well tested as the rest.
+set the value (both can also be changed in the F1 page and apply at once). They are not as well tested as the rest.
 
 - **Ultrawide**: `TOD_ASPECT = 21:9` (or `32:9`, `43:18`, any `w:h` or ratio from 1.2 to 4, or `auto`).
   Also in F1 > Video > Aspect ratio. Without it a wide screen shows the 16:9 picture with black bars at
@@ -122,7 +122,7 @@ set the value, then restart the game (the mouse camera also from F1 > Controls, 
 - **PC settings in the game's Options menu (1.2.1):** on the first start the game prepares the menu
   from your own copy of the game (about half a second, once; the copies go in `mods\`, the original files
   are never changed). The port's rows (resolution, window mode, aspect ratio, anti-aliasing, shadows,
-  ray-traced AO, VSync and more, translated) then appear in Options, from the main menu and from the
+  VSync, the remastered effects and more, translated) then appear in Options, from the main menu and from the
   pause menu. `TOD_MENU = 0` in `tod.ini` turns it off. The F1 page has the same settings and more.
 
 - **Save slot list (1.1):** saving and loading show the game's slot list, so you choose the slot.
@@ -130,10 +130,10 @@ set the value, then restart the game (the mouse camera also from F1 > Controls, 
   makes a new slot.
 - Saves are kept next to the game, in `gamedata\dev_hdd0\home\00000001\savedata`, and are written by the game's own save code. F1 > System > **Saves folder** opens the folder; `PS3_SAVEDATA_ROOT` in `tod.ini` moves it. One `BCES00052_SAVE_<n>` folder per save, the same layout RPCS3 uses, so copying saves between the two should work (not tested yet).
 - The game language (text, voices, subtitles) can be changed from the settings page.
-- `Install.bat` / `tod_setup.exe` installs from a decrypted `.iso` or a disc folder; `Play.bat`
-  starts the game and keeps the last two logs (`log\tod.log`, `log\tod.previous.log`).
+- `tod.exe` installs the game from a decrypted `.iso` or a disc folder the first time it starts, and keeps
+  the last two logs (`log\tod.log`, `log\tod.previous.log`).
 - Shows Discord Rich Presence (current level and time played, with a GitHub button) while the Discord
-  app is running; hide it in Discord's Settings > Activity Privacy.
+  app is running; turn it off with `TOD_DISCORD = 0` or in Discord's Settings > Activity Privacy.
 - Mods folder (on by default, `TOD_MODS = 0` turns it off): a file in `mods\` next to `tod.exe` is read instead of the game file at the same path under `game\disc\`, e.g. `mods\PS3_GAME\USRDIR\built\movies\l01_s01_ntro_fmv\l01_s01_ntro_fmv.bik` replaces the intro movie (the `PS3_GAME\` level is optional). Reads only: saves and the game's own files are never touched, and deleting the mod file restores the original. Mods are your own files; the project ships none.
 
 <sub><a href="#top">back to top</a></sub>

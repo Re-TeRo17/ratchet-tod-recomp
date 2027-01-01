@@ -32,7 +32,12 @@
 #include <exception>
 #include <filesystem>
 #include "settings.h"                    /* tod.ini */
+#include "setup_util.h"
 #include "install/install.h"             /* --install / --check */
+#include "install/first_run.h"           /* nobat: double-click start (log, install window) */
+#ifdef _WIN32
+#include <shellapi.h>                    /* nobat: CommandLineToArgvW (a dropped path with any letters) */
+#endif
 #include "update/update_check.h"         /* TOD_RELEASE_VERSION, the update check */
 
 #ifdef _WIN32
@@ -716,7 +721,7 @@ static void beacon_dump_stack(const char* label, DWORD tid)
     static bool symok = false, symtried = false;
     if (!symtried) {
         symtried = true;
-        char dir[MAX_PATH]; GetModuleFileNameA(NULL, dir, sizeof dir);
+        char dir[MAX_PATH * 4]; GetModuleFileNameA(NULL, dir, sizeof dir);
         char* sl = strrchr(dir, '\\'); if (sl) *sl = 0;
         SymSetOptions(SYMOPT_LOAD_LINES | SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
         symok = SymInitialize(GetCurrentProcess(), dir, TRUE) != FALSE;
@@ -747,6 +752,8 @@ static void beacon_dump_stack(const char* label, DWORD tid)
  * area, and every guest thread's lr/cia and back-chain return addresses.
  * Repeats every TOD_STALL_SECS while the stall lasts. Read-only. */
 extern "C" void ps3_scring_dump(const char* path);
+extern "C" int ppu_guest_thread_where(unsigned tid, uint32_t* cia, uint32_t* lr);   /* ppu_loader.cpp */
+extern "C" int spurs_stall_lanes_json(char* out, int n);   /* cellSpurs.c */
 static DWORD WINAPI stall_monitor(LPVOID)
 {
     const char* e = getenv("TOD_STALL_SECS");
@@ -769,8 +776,11 @@ static DWORD WINAPI stall_monitor(LPVOID)
         const uint32_t w = ppu_hle_inject_base;
         fprintf(stderr, "[STALL] no flip for %d s (flips=%u presented=%ld)  FIFO put=%08X get=%08X ref=%08X\n",
                 secs, fc, g_frames_presented, vm_read32(w + 0x2000u), vm_read32(w + 0x2004u), vm_read32(w + 0x2008u));
-        V2EV("stall", "\"no_flip_s\":%d,\"flips\":%u,\"presented\":%ld,\"fifo\":[\"%08X\",\"%08X\",\"%08X\"]",
-             secs, fc, g_frames_presented, vm_read32(w + 0x2000u), vm_read32(w + 0x2004u), vm_read32(w + 0x2008u));
+        /* Where the main thread waits and who holds the lanes: a player's v2 log alone must tell one freeze from another (#51, #52). */
+        uint32_t cia = 0, lr = 0; char lanes[384];
+        ppu_guest_thread_where(1, &cia, &lr); spurs_stall_lanes_json(lanes, (int)sizeof lanes);
+        V2EV("stall", "\"no_flip_s\":%d,\"flips\":%u,\"presented\":%ld,\"fifo\":[\"%08X\",\"%08X\",\"%08X\"],\"main\":[\"%08X\",\"%08X\"],%s",
+             secs, fc, g_frames_presented, vm_read32(w + 0x2000u), vm_read32(w + 0x2004u), vm_read32(w + 0x2008u), cia, lr, lanes);
         fprintf(stderr, "[STALL] labels:");
         for (int i = 0; i < 16; i++) fprintf(stderr, " %08X", vm_read32(w + (uint32_t)i * 0x10u));
         fprintf(stderr, "\n");
@@ -790,6 +800,7 @@ static DWORD WINAPI stall_monitor(LPVOID)
         }
         for (unsigned t = 0; t < 64u; t++)
             if (g_hle_inflight[t]) fprintf(stderr, "[STALL] guest-tid %-3u inside HLE %s\n", t, g_hle_inflight[t]);
+        spurs_policy_dump_stall();   /* who holds the SPURS lanes: names the culprit of an animation-flush freeze */
         beacon_report();
 #ifdef _WIN32
         { static bool stacks_done = false;   /* once, at the first stall */
@@ -888,7 +899,7 @@ void stall_dump_host_threads(void)
     static bool symok = false, symtried = false;
     if (sym && !symtried) {
         symtried = true;
-        char dir[MAX_PATH]; GetModuleFileNameA(NULL, dir, sizeof dir);
+        char dir[MAX_PATH * 4]; GetModuleFileNameA(NULL, dir, sizeof dir);
         char* sl = strrchr(dir, '\\'); if (sl) *sl = 0;
         SymSetOptions(SYMOPT_LOAD_LINES | SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
         symok = SymInitialize(GetCurrentProcess(), dir, TRUE) != FALSE;
@@ -1177,6 +1188,18 @@ static long long s_qpf = 0;
  * the synth fell behind the audio ring in heavy fights (explosion crackle).
  * Re-poll after 1 ms instead. */
 extern "C" void (*g_lv2_usleep_pre)(ppu_context* ctx, uint64_t* usec);
+extern "C" void tod_pause_idle_install(void);
+/* PPU_AUDIO_BOOST changed in the menu: the threads that run now and, through the environment, the ones made later. */
+extern "C" int ppu_threads_boost(const char* prefix, int on);   /* sys_ppu_thread.c */
+#define TOD_AUDIO_THREADS "syn_tick_timer_thread,snd_stream_service_thread"
+extern "C" void tod_audio_boost_set(const char* v)
+{
+    const bool on = !(v && v[0] == '0');
+    _putenv_s("PPU_QOS_INTERACTIVE", on ? TOD_AUDIO_THREADS : "");
+    const int n = ppu_threads_boost("syn_tick_timer_thread", on) + ppu_threads_boost("snd_stream_service_thread", on);
+    fprintf(stderr, "[audio] thread boost %s (%d threads)\n", on ? "on" : "off", n);
+}
+
 static uint64_t s_syn_repoll_us = 1000;
 /* TOD_WAITDIAG=1: wait episodes of func_00534EC0 (usleep(30us) polls of a job flag): per (caller lr, flag address, slot)
  * polls, episodes, wall ms; [waitdiag] line every 5 s. Off by default. */
@@ -1291,7 +1314,11 @@ static void pcores_setup(void)
 static void set_default_env(const char* name, const char* value)
 {
     const char* cur = getenv(name);
-    if (cur && *cur) return;
+    if (cur && *cur) {
+        if (tod_env_tracked(name) && strcmp(cur, value)) fprintf(stderr, "[settings] tod.ini: %s=%s (default %s)\n", name, cur, value);
+        return;
+    }
+    tod_env_track(name);
 #ifdef _WIN32
     _putenv_s(name, value);
 #else
@@ -1339,7 +1366,8 @@ static void fps_setup_argv(void)
  * -----------------------------------------------------------------------*/
 #define TOD_A_ASPECT_16_9 0x8A73FCu
 extern "C" void rsx_present_set_frame_shape(float aspect);
-extern "C" void tod_aspect_hor_install(float aspect);   /* src/stubs/aspect_hor.cpp */
+extern "C" void tod_aspect_hor_set(float aspect, int now);   /* src/stubs/aspect_hor.cpp */
+extern "C" void tod_fov_install(void);                  /* src/stubs/aspect_hor.cpp: TOD_FOV */
 static float g_tod_aspect = 0.0f;       /* 0 = off */
 extern "C" float tod_aspect_frame(void) { return g_tod_aspect; }   /* 10/11: the overlay's main-menu QUIT (0 = pillarbox) */
 extern "C" float g_tod_ui_k = 1.0f;     /* TOD_ASPECT_UI: the HUD's width as a fraction of the frame ((16/9)/aspect), 1 = off; read by src/stubs/ui_xform.cpp */
@@ -1359,6 +1387,7 @@ static bool parse_ratio(const char* s, float* out)
 }
 static void aspect_setup(void)
 {
+    g_tod_aspect = 0.0f;
     const char* e = getenv("TOD_ASPECT");
     if (!e || !*e) return;
     float a = 0.0f;
@@ -1380,17 +1409,29 @@ static void aspect_setup(void)
 /* After ppu_load_elf, before any guest code: the present takes the chosen shape and the HUD transform is set. The game's own 16/9
  * constant (0x8A73FC) is no longer changed (r121u): it does not reach the 3D projection (Hor+ is done at the frustum builder,
  * src/stubs/aspect_hor.cpp) and the game's UI lays itself out from it; TOD_ASPECT_CONST=1 writes it as in 1.2.0 (comparison). */
+static void aspect_show(void)
+{
+    const char* u = getenv("TOD_ASPECT_UI");   /* default 1: the HUD stays 16:9 in the middle of the wide frame (src/stubs/ui_xform.cpp); 0 = it is stretched with the frame */
+    g_tod_ui_k = g_tod_aspect > 0.0f && !(u && u[0] == '0') ? (16.0f / 9.0f) / g_tod_aspect : 1.0f;
+    rsx_present_set_frame_shape(g_tod_aspect);
+    fprintf(stderr, "[aspect] TOD_ASPECT_UI=%s -> HUD k=%.4f\n", u ? u : "(default 1)", (double)g_tod_ui_k);
+}
+/* The menus, on the window thread: TOD_ASPECT changed, or the window that "auto" follows. The picture and the HUD take the new
+ * shape at once, the 3D view when the game is out of the pause (hor_poll). */
+extern "C" void tod_aspect_reload(void)
+{
+    const float old = g_tod_aspect;
+    aspect_setup();
+    if (g_tod_aspect == old) return;
+    aspect_show();
+    tod_aspect_hor_set(g_tod_aspect, 0);
+}
 static void aspect_patch_guest(void)
 {
     if (g_tod_aspect <= 0.0f) return;
     uint32_t w; memcpy(&w, &g_tod_aspect, 4);
     { const char* c = getenv("TOD_ASPECT_CONST"); if (c && c[0] == '1') vm_write32(TOD_A_ASPECT_16_9, w); }
-    rsx_present_set_frame_shape(g_tod_aspect);
-    { /* TOD_ASPECT_UI (default 1 with TOD_ASPECT): the HUD stays 16:9 in the middle of the wide frame (src/stubs/ui_xform.cpp); 0 = it is stretched with the frame */
-        const char* u = getenv("TOD_ASPECT_UI");
-        if (!(u && u[0] == '0')) g_tod_ui_k = (16.0f / 9.0f) / g_tod_aspect;
-        fprintf(stderr, "[aspect] TOD_ASPECT_UI=%s -> HUD k=%.4f\n", u ? u : "(default 1)", (double)g_tod_ui_k);
-    }
+    aspect_show();
     fprintf(stderr, "[aspect] TOD_ASPECT=%s -> %.4f (frame shown at that shape; 3D view widened at the camera, src/stubs/aspect_hor.cpp)\n", getenv("TOD_ASPECT"), (double)g_tod_aspect);
 }
 
@@ -1432,7 +1473,9 @@ extern "C" void tod_fps_apply_live(const char* v)
     g_rsx_flip_pace_hz = (n && nd != (double)n && nd <= 60.0 && !lock) ? nd : hz;
     if (n > 60) {
         const char* vs = getenv("RSX_VSYNC");
-        if (!(vs && vs[0] == '0')) { _putenv_s("RSX_VSYNC", "0"); g_rsx_display_reload = 1; }
+        if (!(vs && vs[0] == '0')) {
+            tod_env_derive("RSX_VSYNC", "0"); g_rsx_display_reload = 1;   /* a restart at 60 has the player's value again */
+        }
     }
     fprintf(stderr, "[fps] live TOD_FPS=%s: Timer cap 1/%d%s, dt floor 1/%d, vblank+flip pace %.2f Hz\n", (v && *v) ? v : "(original)",
             n ? n : 75, lock ? " (locked)" : "", n > 75 ? n : 75, g_rsx_flip_pace_hz);
@@ -1465,10 +1508,11 @@ static int s_uis_park = 0, s_uis_maxms = 20;   /* default: wait for the walker t
 extern "C" int tod_menu_sync_on(void) { return s_in_menu_now; }
 extern "C" void tod_ui_sync_wait(void);
 extern "C" void tod_ui_pass_start(void) { tod_ui_sync_wait(); }
+static bool s_uis_nap = false;   /* unless TOD_PAUSE_IDLE=0: the menu wait sleeps instead of spinning */
 extern "C" void tod_ui_sync_wait(void)
 {
     if (!s_in_menu_now) return;
-    { static int i0; if (!i0) { i0 = 1; const char* e = getenv("TOD_UI_SYNC_PARK"); if (e) s_uis_park = (e[0] == '1'); e = getenv("TOD_UI_SYNC_MAXMS"); if (e && atoi(e) > 0) s_uis_maxms = atoi(e); } }
+    { static int i0; if (!i0) { i0 = 1; const char* e = getenv("TOD_UI_SYNC_PARK"); if (e) s_uis_park = (e[0] == '1'); e = getenv("TOD_UI_SYNC_MAXMS"); if (e && atoi(e) > 0) s_uis_maxms = atoi(e); e = getenv("TOD_PAUSE_IDLE"); s_uis_nap = !(e && e[0] == '0'); } }
     if (s_uis_log > 0 && s_uis_quads++ == 0) uis_note("first quad");
     { static int off = -1; if (off < 0) { const char* e = getenv("TOD_UI_SYNC_WAIT"); off = (e && e[0] == '0'); } if (off) return; }
     const uint32_t put = vm_read32(ppu_hle_inject_base + 0x2000u);
@@ -1486,7 +1530,14 @@ extern "C" void tod_ui_sync_wait(void)
         /* the walker parked on a wait (a label the title writes later): what came before it is read; stop waiting */
         else if (s_uis_park && (t.QuadPart - t_move.QuadPart) * 2000 > f.QuadPart) { static unsigned nst; nst++; if ((nst % 1000) == 1) fprintf(stderr, "[ui-sync] walker parked: %u times\n", nst); break; }
         if ((t.QuadPart - t0.QuadPart) * 1000 > f.QuadPart * s_uis_maxms) { static unsigned nto; if (nto++ < 8) fprintf(stderr, "[ui-sync] timeout\n"); break; }
-        if (++spins < 64) YieldProcessor(); else { Sleep(0); if ((spins & 255) == 0) fifo_kick(); }
+        if (++spins < 64) YieldProcessor();
+        else if (s_uis_nap && (t.QuadPart - t0.QuadPart) * 500 > f.QuadPart) {   /* past 2 ms: 0.5 ms naps, not a held core */
+            static HANDLE nap = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+            LARGE_INTEGER due; due.QuadPart = -5000;
+            fifo_kick();
+            if (nap && SetWaitableTimer(nap, &due, 0, nullptr, nullptr, FALSE)) WaitForSingleObject(nap, 5); else Sleep(0);
+        }
+        else { Sleep(0); if ((spins & 255) == 0) fifo_kick(); }
     }
     { static unsigned n; static double tot; QueryPerformanceCounter(&t); tot += (double)(t.QuadPart - t0.QuadPart) * 1000.0 / (double)f.QuadPart;
       if (++n % 3000 == 1) fprintf(stderr, "[ui-sync] %u waits, %.3f ms average\n", n, tot / n); }
@@ -1761,6 +1812,70 @@ __attribute__((target("xsave"))) static bool x86_v3_cpu(void)
     return os_avx && (r1[2] & (1 << 12)) /* FMA */ && (r1[2] & (1 << 22)) /* MOVBE */ &&
            (r7[1] & (1 << 5)) /* AVX2 */ && (r7[1] & (1 << 3)) && (r7[1] & (1 << 8)) /* BMI1, BMI2 */;
 }
+
+/* cpu2 (issues #7, #15): the zip carries tod_v2.exe too, the same game built for x86-64-v2 (TOD_X86_LEVEL=x86-64-v2).
+ * On a CPU without AVX2/FMA this exe starts tod_v2.exe from its own folder with the same arguments, in a job object
+ * that ends it when this process ends (a launcher or a script that kills tod.exe kills both), waits for it and returns
+ * its exit code. -1: no tod_v2.exe, or it could not start. TOD_FORCE_V2=1 takes this path on a new CPU (test). */
+static int run_v2_exe(void)
+{
+    wchar_t path[MAX_PATH * 2];
+    const DWORD n = GetModuleFileNameW(NULL, path, MAX_PATH * 2);
+    if (!n || n >= MAX_PATH * 2) return -1;
+    wchar_t* slash = wcsrchr(path, L'\\');
+    if (!slash || (size_t)(slash + 1 - path) + 11 >= MAX_PATH * 2) return -1;
+    wcscpy(slash + 1, L"tod_v2.exe");
+    if (GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES) return -1;
+    /* the same command line, with tod_v2.exe as the program */
+    const wchar_t* rest = GetCommandLineW();
+    if (*rest == L'"') { rest = wcschr(rest + 1, L'"'); rest = rest ? rest + 1 : L""; }
+    else while (*rest && *rest != L' ' && *rest != L'\t') rest++;
+    std::wstring cmd = L"\"" + std::wstring(path) + L"\"" + rest;
+    HANDLE job = CreateJobObjectW(NULL, NULL);
+    if (job) {
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION li = {};
+        li.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK;
+        SetInformationJobObject(job, JobObjectExtendedLimitInformation, &li, sizeof li);
+    }
+    STARTUPINFOW si = { sizeof si };
+    /* nobat: a double-click start has no console any more (log\tod.log instead): the child writes into the same log
+     * and must not open a console window of its own */
+    DWORD flags = CREATE_SUSPENDED;
+    if (!GetConsoleWindow()) {
+        si.dwFlags = STARTF_USESTDHANDLES;
+        si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+        si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+        si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+        flags |= CREATE_NO_WINDOW;
+    }
+    PROCESS_INFORMATION pi = {};
+    _putenv_s("TOD_LAUNCHER_JOB", "1");   /* nobat: the game's restarts leave this job (tod_relaunch_create) */
+    if (!CreateProcessW(path, &cmd[0], NULL, NULL, TRUE, flags, NULL, NULL, &si, &pi)) {
+        if (job) CloseHandle(job);
+        return -1;
+    }
+    if (job) AssignProcessToJobObject(job, pi.hProcess);
+    fprintf(stderr, "[cpu] no AVX2/FMA (or TOD_FORCE_V2=1): running tod_v2.exe, pid %lu\n",(unsigned long)pi.dwProcessId);
+    ResumeThread(pi.hThread);
+    CloseHandle(pi.hThread);
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    DWORD code = 1;
+    GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hProcess);
+    if (job) CloseHandle(job);
+    return (int)code;
+}
+#endif
+
+#if defined(TOD_X86_V2) && defined(_WIN32)
+/* cpu2: tod_v2.exe is built for x86-64-v2 (SSE4.2, POPCNT, CX16; any Intel Core i / AMD Bulldozer or newer). */
+static bool x86_v2_cpu(void)
+{
+    int r1[4];
+    __cpuidex(r1, 1, 0);
+    return (r1[2] & (1 << 0)) /* SSE3 */ && (r1[2] & (1 << 9)) /* SSSE3 */ && (r1[2] & (1 << 13)) /* CX16 */ &&
+           (r1[2] & (1 << 19)) && (r1[2] & (1 << 20)) /* SSE4.1, SSE4.2 */ && (r1[2] & (1 << 23)) /* POPCNT */;
+}
 #endif
 
 #ifdef _WIN32
@@ -1831,10 +1946,33 @@ static void startup_fail(const char* msg)
 #ifdef _WIN32
     const char* e = getenv("TOD_ERROR_DIALOG");
     if (e && e[0] == '0') return;
-    if (GetFileType(GetStdHandle(STD_OUTPUT_HANDLE)) != FILE_TYPE_CHAR) return;
+    if (GetFileType(GetStdHandle(STD_OUTPUT_HANDLE)) != FILE_TYPE_CHAR && !tod_selflog_active()) return;   /* nobat: no console to read */
     MessageBoxA(NULL, msg, "Ratchet & Clank: Tools of Destruction Recompiled", MB_OK | MB_ICONERROR);
 #endif
 }
+
+#if defined(TOD_X86_V3) && defined(_WIN32)
+/* cpu2: the CPU check runs in the first C++ initializer segment, before every constructor of the program. The SPU image
+ * tables register themselves in constructors (tod_jobmods_register_ctor -> spu_overlay_register_sig), and that code is
+ * built for x86-64-v3 (a shlx, BMI2): with the check in main() a CPU without BMI2 (Core i 2nd / 3rd generation, issues
+ * #7, #15) died there before tod_v2.exe could start. TOD_FORCE_V2=1 cannot show it on a new CPU. Only the C runtime
+ * and Windows are ready here: nothing below may use a global object with a constructor. */
+static void __cdecl early_cpu_check(void)
+{
+    const char* fv2 = getenv("TOD_FORCE_V2");
+    if (x86_v3_cpu() && !(fv2 && fv2[0] == '1')) return;
+    int rc;
+    if (tod_selflog_launch(&rc)) ExitProcess((UINT)rc);   /* double-click start: log and no console, as in main() */
+    rc = run_v2_exe();
+    if (rc != -1) ExitProcess((UINT)rc);
+    startup_fail("This CPU has no AVX2/FMA, and tod_v2.exe (the build for older CPUs) is missing next to tod.exe. "
+                 "Extract the whole zip again.");
+    ExitProcess(1);
+}
+#pragma section(".CRT$XCB", long, read)   /* constructors are in .CRT$XCU: the linker sorts by name */
+extern "C" __declspec(allocate(".CRT$XCB")) void (__cdecl* const tod_early_cpu_check_ptr)(void) = early_cpu_check;
+#pragma comment(linker, "/INCLUDE:tod_early_cpu_check_ptr")
+#endif
 
 /* The game files that tod.exe needs, seen from `dir` (the disc root PS3_VFS_ROOT, absolute or relative to `dir`,
  * and elf\EBOOT.ELF). */
@@ -2086,6 +2224,7 @@ static void tod_crash_config(void)
     const char* d = getenv("TOD_MINIDUMP");
     s_crash_minidump = (d && d[0] == '1');
     const char* t = getenv("TOD_CRASH_TEST");
+    if (t && !strcmp(t, "stackmain")) crash_so_rec(0);   /* the main thread itself (issue #47) */
     if (t && t[0]) CreateThread(NULL, 0, crash_test_thread, (LPVOID)t, 0, NULL);
 }
 #endif
@@ -2094,15 +2233,19 @@ int main(int argc, char** argv)
 {
     if (const char* d = getenv("TOD_START_DELAY_MS")) { const int ms = atoi(d); if (ms > 0 && ms < 20000) Sleep((DWORD)ms); }   /* usr123: a teleport-menu relaunch waits for the old process to go */
 #ifdef _WIN32
+    { int rc; if (tod_selflog_launch(&rc)) return rc; }   /* nobat: double-click start: the game runs as a child with log\tod.log (first_run.h) */
     tod_crash_install();   /* crash116: before any thread is created */
+    { ULONG g = 256 * 1024; SetThreadStackGuarantee(&g); }   /* a stack overflow here must still reach the crash report (#47) */
     SetThreadDescription(GetCurrentThread(), L"ppu main");   /* the guest's main PPU thread runs here */
 #endif
-#if defined(TOD_X86_V3) && defined(_WIN32)
-    if (!x86_v3_cpu()) {
-        startup_fail("This build needs a CPU with AVX2, FMA and BMI2 (Intel 4th generation / AMD Ryzen or newer). "
-                     "Rebuild with -DTOD_X86_LEVEL= for an older CPU.");
+#if defined(TOD_X86_V2) && defined(_WIN32)
+    if (!x86_v2_cpu()) {
+        startup_fail("This game needs a CPU with SSE4.2 and POPCNT (Intel Core i 1st generation / AMD FX or newer).");
         return 1;
     }
+    /* cpu2: the rz109 SPU images would switch MXCSR to round-toward-zero and take their FMA branch, which the v2
+     * build only compiles (spu_helpers.h). Set before tod.ini, so the file cannot turn it back on. */
+    _putenv_s("RZ109", "0");
 #endif
     /* tod.ini first: it sets the environment variables everything below reads
      * (a variable already set in the environment wins over the file). */
@@ -2117,6 +2260,45 @@ int main(int argc, char** argv)
 
     /* Installer: tod --install [--base <dir>] <disc>, tod --check <file>.
      * Runs and exits before any of the runtime is touched. */
+    /* nobat: a .iso or a disc folder dropped onto tod.exe: install it, then start the game */
+    bool installed_now = false;
+#ifdef _WIN32
+    if (argc == 2 && argv[1][0] != '-') {
+        namespace fs = std::filesystem;
+        std::error_code ec;
+        /* the path from the wide command line: argv is in the ANSI code page and loses letters it lacks */
+        fs::path dropped;
+        int wn = 0;
+        if (LPWSTR* wa = CommandLineToArgvW(GetCommandLineW(), &wn)) {
+            if (wn == 2) dropped = wa[1];
+            LocalFree(wa);
+        }
+        /* A restart (QUIT, an option that needs one) runs with this same command line: the disc is installed already,
+         * and it may be gone by now. */
+        const char* done = getenv("TOD_DISC_INSTALLED");
+        const bool restarted = done && done[0] == '1';
+        std::wstring ext = dropped.extension().wstring();
+        for (wchar_t& c : ext) c = (wchar_t)towlower(c);
+        if (!dropped.empty() &&
+            (restarted || ext == L".iso" || fs::is_directory(dropped, ec) || !_wcsicmp(dropped.filename().c_str(), L"PS3_DISC.SFB"))) {
+            wchar_t m[MAX_PATH];
+            const DWORD n = GetModuleFileNameW(NULL, m, MAX_PATH);
+            const fs::path dir = (n && n < MAX_PATH) ? fs::path(m).parent_path() : fs::current_path(ec);
+            dropped = fs::absolute(dropped, ec);   /* before the folder changes: it may be relative to the old one */
+            SetCurrentDirectoryW(dir.c_str());
+            if (!restarted) {
+                if (!tod_files_in(dir, NULL) ||
+                    MessageBoxW(NULL, L"The game is already installed.\n\nInstall it again from this disc? (about 24 GB are copied)\n"
+                                      L"No starts the game as it is. Your saves are kept either way.",
+                                L"Ratchet & Clank: Tools of Destruction Recompiled", MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) == IDYES)
+                    if (!tod_first_run_install(dir, dropped)) return 1;
+                _putenv_s("TOD_DISC_INSTALLED", "1");
+            }
+            installed_now = true;
+            argc = 1;   /* then the normal start, with the default ELF */
+        }
+    }
+#endif
     if (argc >= 2 && argv[1][0] == '-' && argv[1][1] == '-') {
         if (!strcmp(argv[1], "--check") && argc >= 3) return todsetup::check_cli(argv[2]);
         if (!strcmp(argv[1], "--install")) {
@@ -2138,14 +2320,37 @@ int main(int argc, char** argv)
             const DWORD n = GetModuleFileNameW(NULL, m, MAX_PATH);
             const std::filesystem::path exe_dir = (n && n < MAX_PATH) ? std::filesystem::path(m).parent_path() : std::filesystem::path();
             if (!exe_dir.empty() && tod_files_in(exe_dir, NULL) && SetCurrentDirectoryW(exe_dir.c_str()))
-                fprintf(stderr, "[boot] working folder set to the game's: %s\n", exe_dir.string().c_str());
+                fprintf(stderr, "[boot] working folder set to the game's: %s\n", todsetup::utf8(exe_dir).c_str());
         }
+#ifdef _WIN32
+        /* nobat: a double-click start, a start with no console at all (Steam under Proton may give none) or
+         * TOD_INSTALL_UI=1, with no game files: the install window, into the exe's folder. Test runs have the files. */
+        const char* iui = getenv("TOD_INSTALL_UI");
+        DWORD pids[4];   /* a console of our own (double click): the window shows even when the log could not be opened */
+        const bool own_console = GetFileType(GetStdHandle(STD_OUTPUT_HANDLE)) == FILE_TYPE_CHAR &&
+                                 GetConsoleProcessList(pids, 4) == 1;
+        /* game files moved elsewhere (PS3_VFS_ROOT): when that folder is not there, a new copy next to tod.exe would not be used */
+        const char* moved = getenv("PS3_VFS_ROOT");
+        std::error_code rec;
+        const auto folder = [&rec](const char* p) { return (std::filesystem::absolute(p, rec) / "").lexically_normal(); };
+        const bool own_root = !moved || !*moved || folder(moved) == folder(TOD_DEFAULT_VFS_ROOT) ||
+                              std::filesystem::exists(std::filesystem::path(moved) / "PS3_GAME", rec);
+        if (!installed_now && own_root && !tod_files_in(".", &missing) &&
+            (tod_selflog_active() || own_console || !GetConsoleWindow() || (iui && iui[0] == '1'))) {
+            wchar_t m[MAX_PATH];
+            const DWORD n = GetModuleFileNameW(NULL, m, MAX_PATH);
+            if (n && n < MAX_PATH) {
+                const std::filesystem::path dir = std::filesystem::path(m).parent_path();
+                SetCurrentDirectoryW(dir.c_str());
+                if (!tod_first_run_install(dir, std::filesystem::path())) return 1;
+            }
+        }
+#endif
         if (!tod_files_in(".", &missing)) {
-            /* TODO(tod): an ImGui first-run wizard (dod3-recomp src/ui/ + third_party/imgui) instead of text. */
             todsetup::print_install_instructions(".");
             const std::string msg = "The game is not installed in this folder (or not completely): " + missing +
-                                    " is missing.\n\nRun Install.bat and choose your decrypted disc (European release "
-                                    "BCES00052). If you moved the game files, set PS3_VFS_ROOT in tod.ini.";
+                                    " is missing.\n\nStart tod.exe (double-click) and choose your decrypted disc (European release "
+                                    "BCES00052), or drag the .iso onto tod.exe. If you moved the game files, set PS3_VFS_ROOT in tod.ini.";
             startup_fail(msg.c_str());
             return 1;
         }
@@ -2191,6 +2396,17 @@ int main(int argc, char** argv)
      * their "go" state and hold the SPU lane DrawSort needs -> black screen
      * when gameplay starts. SPURS_READY_LEVEL=0 in the environment turns it off. */
     set_default_env("SPURS_READY_LEVEL", "1");
+    /* The fur tufts on the faces lie flush with the head that casts the shadow: this margin stops the head from shadowing them
+     * (dark arcs and hatching on the muzzle in the cutscenes). 0 turns it off. */
+    set_default_env("RSX_SHADOW_RBIAS", "0.045");
+    /* Without real occlusion counts the game fills its 512 visible-object slots and drops the last ones
+     * (Clank and the wrench at Kreeli). 0 turns it off. */
+    set_default_env("GCM_MAIN_QUERIES", "1");
+    /* The game opens a query over the whole scene and never asks for its count: do not give a D3D12 query to every draw for it. */
+    set_default_env("GCM_MQ_LOOSE", "1");
+    /* The same for the solid meshes: Ratchet's skin shadowed itself between the eyes in the Slag's Fleet cutscene. Shadows in
+     * Cobalia, Kerwan and Fastoon stay attached at this value. 0 turns it off. */
+    set_default_env("RSX_SHADOW_RBIAS_LO", "0.005");
     /* Release 1.2 performance defaults: the levers of the user's test launcher F (07/11: user play test at Imperial Fight Fest and
      * Sargasso, four other levels, 20 min soak, check mode with 0 mismatches), plus the SPURS lane-starvation yield and the faster
      * anim watchdog (3.6 s freeze at Sargasso). Each one stays overridable from the environment or tod.ini (set_default_env never
@@ -2202,13 +2418,17 @@ int main(int argc, char** argv)
               {"RSX_LANES_ZLEAN", "1"}, {"RSX_LANES_ZOWN_LRU", "1"}, {"RSX_VPC_BLOCK", "1"}, {"RSX_WALK_PARSE2", "1"}, {"RSX_WALK_SNAP2", "1"},
               {"RSX_SURF_POOL", "1"}, {"RSX_SURF_POOL2", "1"}, {"RSX_PACE_VBLANK", "1"}, {"RSX_VRAM_GOV", "1"}, {"RSX_ZPRE_RECENT", "120"},
               {"RSX_FBDEPTH_LRU", "1"}, {"RSX_MS_FEWDRAW", "1"}, {"RSX_MS_TWIN_POOL", "1"}, {"RSX_MS_TWIN_PARK", "1"}, {"RSX_MS_TWIN_FIT", "1"},
-              {"RSX_MS_TWIN_PARK_AGE", "216000"}, {"RSX_MS_TWIN_PARK_PRESS", "200"}, {"RSX_LANES_ZPRE_SAMP", "2"}, {"RSX_LANES_ARENA_MB", "4"},
+              {"RSX_MS_TWIN_PARK_AGE", "216000"}, {"RSX_MS_TWIN_PARK_PRESS", "90"}, {"RSX_LANES_ZPRE_SAMP", "2"}, {"RSX_LANES_ARENA_MB", "4"},
               {"RSX_LANES_VCPRO", "1"}, {"RSX_RT_HEAP", "1"}, {"RSX_RT_HEAP_SPARE", "1"}, {"RSX_RT_HEAP_NOJOIN", "1"}, {"RSX_MS_NO_SHADOW", "28"},
               {"RSX_DISP_DIRECT", "1"}, {"RSX_LANES_K", "32"}, {"SPU_COLL_RING", "3"}, {"SPU_COLL_RING_IGN12", "1"}, {"TOD_FFA8_HAND", "1"},
               {"TOD_D647_HAND", "1"}, {"SPURS_PM_STARVE_MS", "40"}, {"ANIM_HLE_WD_FAST", "250"},
               /* Release 1.3.0: the seven levers of the user's test package test_130 (played to the end, 15-16/11) */
               {"RSX_ZSNAP_KEEP", "1"}, {"RSX_GOV_MINKB", "4096"}, {"RSX_LANES_ZDEM_ASK", "1"}, {"RSX_LANES_ZPRESS_PCT", "97"},
               {"RSX_SURFVIEW_LAZYZOWN", "1"}, {"RSX_ZSNAP_ALT", "1"}, {"RSX_SURFVIEW_LAZYCOLOR", "1"},
+              /* 1.4.0: idle depth targets are moved instead of made again (brawl hitches 41 to 17, 900 MB less VRAM) */
+              {"RSX_ZRECYCLE", "2"},
+              /* 1.4.0: the spare memory goes before live targets do (brawl, everything on: over the budget 17 s to 0, hitches 10-28 to 3-6) */
+              {"RSX_SNAP_POOL_MB", "128"},
           };
           for (const auto& kv : kPerf) set_default_env(kv[0], kv[1]);
       } }
@@ -2223,10 +2443,11 @@ int main(int argc, char** argv)
      * mix missed a whole ring and explosions crackled (sweep: 7 [audio-gap] -> 0).
      * PPU_AUDIO_BOOST=0 leaves it; PPU_QOS_INTERACTIVE overrides the list. */
     { const char* e = getenv("PPU_AUDIO_BOOST");
-      if (!(e && e[0] == '0')) set_default_env("PPU_QOS_INTERACTIVE", "syn_tick_timer_thread,snd_stream_service_thread"); }
+      if (!(e && e[0] == '0')) set_default_env("PPU_QOS_INTERACTIVE", TOD_AUDIO_THREADS); }
     { const char* e = getenv("TOD_SYN_REPOLL_US");
       if (e) s_syn_repoll_us = strtoull(e, NULL, 10);
       g_lv2_usleep_pre = tod_usleep_pre; }
+    tod_pause_idle_install();   /* after the line above, which would overwrite its hook */
     mkdir("cache", 0755);
 
     if (!alloc_guest_vm()) {
@@ -2237,7 +2458,7 @@ int main(int argc, char** argv)
 
     uint32_t entry = ppu_load_elf(elf);
     if (!entry) {
-        const std::string msg = std::string("Could not load ") + elf + ". Run Install.bat again to remake it from your disc.";
+        const std::string msg = std::string("Could not load ") + elf + ". Delete the elf folder and start tod.exe again to remake it from your disc.";
         startup_fail(msg.c_str());
         return 1;
     }
@@ -2257,7 +2478,8 @@ int main(int argc, char** argv)
     }
 
     ppu_recomp_register();   /* lifted function table -> address map */
-    if (g_tod_aspect > 0.0f) tod_aspect_hor_install(g_tod_aspect);   /* TOD_ASPECT: widen the render camera (src/stubs/aspect_hor.cpp) */
+    if (g_tod_aspect > 0.0f) tod_aspect_hor_set(g_tod_aspect, 1);   /* TOD_ASPECT: widen the render camera (src/stubs/aspect_hor.cpp) */
+    tod_fov_install();       /* TOD_FOV (opt-in, default off) */
     ps3_load_prx_modules();  /* the port's own HLE (the six imports the runtime lacks) */
     ppu_hle_init();          /* firmware import NID -> HLE handlers */
     ppu_sysprx_register();   /* boot-critical CRT */

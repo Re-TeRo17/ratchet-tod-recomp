@@ -23,6 +23,7 @@
 #include "win32_compat.h"
 #include "cellPad.h"   /* has its own extern "C" */
 #include "input/key_bindings.h"
+#include "stubs/tod_freecam.h"
 
 namespace {
 
@@ -250,6 +251,8 @@ void r1_shot_poll(int focused, uint16_t kbd_script_buttons)
  *   All of these are re-read when the F1 page's Controls tab changes them (tod_input_reload()), so they are live.
  *   TOD_MOUSE_FAKE="dx,dy[,wheel]@sec dx,dy@t0-t1 ..."  debug: injected motion (counts, once at sec, or spread evenly
  *               over t0-t1), seconds since the process started; works without a real mouse or the focus.
+ *   TOD_MOUSE_DIRECT=1  while the follow camera is on screen the motion turns it directly, not through the stick
+ *               (stubs/tod_mouse_cam.cpp); everywhere else the stick, as above.
  *   TOD_MOUSE_LOG=1  a line per second with the stick values.
  */
 extern "C" {
@@ -257,6 +260,8 @@ void rsx_host_mouse_capture(int on);
 int rsx_host_mouse_captured(void);
 void rsx_host_mouse_take_motion(int* dx, int* dy);
 int rsx_host_mouse_take_wheel(void);
+int tod_mouse_cam_feed(int dx, int dy, double sens, int invert_y);   /* stubs/tod_mouse_cam.cpp */
+void tod_mouse_cam_reset(void);
 }
 
 namespace mouse {
@@ -321,7 +326,7 @@ void reload()
     s_sens = 1.0;
     if ((e = getenv("TOD_MOUSE_SENS"))) { const double v = atof(e); if (v > 0.01 && v < 100.0) s_sens = v; }
     s_invert_y = (e = getenv("TOD_MOUSE_INVERT_Y")) && atoi(e) != 0;
-    if (s_on && !on) rsx_host_mouse_capture(0);   /* switched off from the page: the cursor is the desktop's again */
+    if (s_on && !on) { rsx_host_mouse_capture(0); tod_mouse_cam_reset(); }   /* switched off from the page: the cursor is the desktop's again */
     if (s_on != on)
         fprintf(stderr, "[mouse] mouse camera %s: sens %.2f invert_y %d\n", on ? "on" : "off", s_sens, (int)s_invert_y);
     s_on = on;
@@ -406,6 +411,12 @@ int poll(int focused, uint16_t* btn, uint8_t* rx, uint8_t* ry)
         s_ax -= ix; s_ay -= iy; s_aw -= iw;
         dx += ix; dy += iy; wheel += iw;
     }
+    bool direct_moved = false;   /* TOD_MOUSE_DIRECT: the camera took this motion, the stick gets none of it */
+    if (tod_mouse_cam_feed(dx, dy, s_sens, s_invert_y ? 1 : 0)) {
+        direct_moved = dx || dy;
+        dx = dy = 0;
+        s_ring_n = 0;
+    }
     if ((dx || dy) && s_ring_n < 64) s_ring[s_ring_n++] = { t, dx, dy };
     {   /* what is older than the window is gone: a stopped mouse recentres the stick */
         int k = 0;
@@ -448,7 +459,7 @@ int poll(int focused, uint16_t* btn, uint8_t* rx, uint8_t* ry)
                 (int)held, (unsigned)*rx, (unsigned)*ry, span, sx, sy, (unsigned)b);
     }
     *btn |= b;
-    return (s_ring_n != 0) || (b != 0);
+    return (s_ring_n != 0) || direct_moved || (b != 0);
 }
 
 }  // namespace mouse
@@ -463,6 +474,9 @@ extern "C" void tod_ds_poll(int ui_open);   /* tod_dualsense.cpp: DualSense trig
 
 extern "C" void tod_overlay_pad_feed(uint32_t real_buttons);   /* src/ui/tod_overlay.cpp */
 extern "C" int tod_overlay_open(void);
+extern "C" void tod_dpad_weapons_poll(uint32_t buttons);   /* tod_dpad_weapons.cpp, no-op when off */
+extern "C" void tod_dpad_weapons_hold(void);
+extern "C" void tod_hero_state_log(uint32_t buttons);      /* tod_hero_state_log.cpp, no-op when off */
 
 int host_input(void*, int focused, CellPadHostInput* out)
 {
@@ -474,10 +488,19 @@ int host_input(void*, int focused, CellPadHostInput* out)
         out->lx = out->ly = out->rx = out->ry = 128;
         mouse::release();   /* TOD_MOUSE: the page has the cursor */
         mouse::s_esc_wait = true;
+        tod_dpad_weapons_hold();
+        tod_freecam_hold();
+        tod_cheat_poll(0);   /* the page's commands apply while it is open (and god mode holds) */
         return 0;
     }
     f8_trace_poll();
     tod_cheat_poll(focused);   /* TOD_CHEAT*: cheat menu (tod_cheat.cpp), no-op when off */
+    if (tod_freecam_input(focused, out)) {   /* TOD_FREECAM, F6: the free camera owns keyboard, mouse and sticks */
+        mouse::s_ring_n = 0;
+        mouse::s_esc_wait = true;
+        tod_dpad_weapons_hold();
+        return 0;
+    }
     if (!mouse::s_inited) mouse::init();
     uint8_t kls = 0, krs = 0;   /* stick directions the bound keys give: 1 left 2 right 4 up 8 down */
     const uint16_t kbd = kb::poll(focused != 0, &kls, &krs);   /* KEY_* bindings (defaults = the old fixed layout) */
@@ -487,6 +510,12 @@ int host_input(void*, int focused, CellPadHostInput* out)
     fmv_skip_poll(focused, b);   /* hold START 2 s while a Bink movie plays */
     r1_shot_poll(focused, b);    /* TOD_R1_SHOTS: screenshots while firing */
     out->buttons = b;
+    {   /* a key bound to both the D-pad and the left stick (the arrows by default) walks: it must not change weapon too */
+        const uint16_t walk = ((kls & 1) ? CELL_PAD_CTRL_LEFT : 0) | ((kls & 2) ? CELL_PAD_CTRL_RIGHT : 0);
+        const uint32_t pressed = (uint32_t)(b & ~(kbd & walk)) | cellPad_host_pad0_buttons();
+        tod_dpad_weapons_poll(pressed);
+        tod_hero_state_log(pressed);
+    }
     {   /* the left stick follows the D-pad of the script / the mouse wheel, and the keys bound to it; the D-pad KEYS
          * only press the D-pad (by default the arrows are bound to both) */
         const uint16_t dsrc = b & ~(kbd & (CELL_PAD_CTRL_UP | CELL_PAD_CTRL_DOWN | CELL_PAD_CTRL_LEFT | CELL_PAD_CTRL_RIGHT));

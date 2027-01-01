@@ -45,6 +45,7 @@
  * another pipe name prefix (default \\.\pipe\discord-ipc-), for a mock server.
  */
 #include <cstdint>
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -62,6 +63,7 @@ namespace {
 const char* g_app_id = TOD_DISCORD_APP_ID;
 const char* g_pipe_prefix = "\\\\.\\pipe\\discord-ipc-";
 HANDLE g_pipe = INVALID_HANDLE_VALUE;
+std::atomic<bool> g_on{ true };      /* TOD_DISCORD, also changed by the menu */
 bool g_verbose;                      /* TOD_DISCORD_LOG=1: print every reply (debug) */
 HANDLE g_ev = nullptr;               /* manual-reset event for the overlapped pipe I/O */
 unsigned g_nonce;
@@ -241,6 +243,12 @@ DWORD WINAPI presence_thread(LPVOID)
         Sleep(kLoopMs);
         const ULONGLONG now = GetTickCount64();
 
+        if (!g_on.load()) {                              /* turned off in the menu: the closed pipe clears the activity */
+            if (g_pipe != INVALID_HANDLE_VALUE) { disconnect(); fprintf(stderr, "[discord] turned off\n"); }
+            had_link = false;
+            next_try = now;
+            continue;
+        }
         if (g_pipe == INVALID_HANDLE_VALUE) {
             if (now < next_try) continue;
             next_try = now + kRetryMs;
@@ -277,10 +285,11 @@ DWORD WINAPI presence_thread(LPVOID)
 
 }  // namespace
 
+extern "C" void tod_discord_set(const char* v) { g_on.store(!(v && v[0] == '0')); }
+
 extern "C" void tod_discord_start(void)
 {
-    const char* off = getenv("TOD_DISCORD");
-    if (off && off[0] == '0') return;
+    tod_discord_set(getenv("TOD_DISCORD"));   /* off: the thread still runs, for the menu */
     const char* id = getenv("TOD_DISCORD_APP_ID");
     if (id && *id) g_app_id = id;
     /* "0" / empty / non-numeric: the placeholder of a build with no Application ID -> inactive, silently. */
@@ -297,6 +306,7 @@ extern "C" void tod_discord_start(void)
 
 #else
 
+extern "C" void tod_discord_set(const char*) {}
 extern "C" void tod_discord_start(void) {}
 
 #endif

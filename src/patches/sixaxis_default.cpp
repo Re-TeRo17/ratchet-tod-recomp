@@ -14,7 +14,7 @@
  * frontend is up (rsx frame counter) this writes the wanted value ONCE. After
  * that the byte is the game's: the user's changes in the Options page stick.
  *
- *   TOD_SIXAXIS = 0 (default: off) | 1 (on)   -- tod.ini / environment
+ *   TOD_SIXAXIS = 0 | 1 -- tod.ini / environment; on with PAD_MOTION too, so one switch is enough (29/12, user)
  */
 #include <stdint.h>
 #include <stdio.h>
@@ -36,7 +36,8 @@ void run()
     while (g_rsx_engine_frame < kWaitFrames)
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
     const char* e = getenv("TOD_SIXAXIS");
-    const uint8_t want = (e && atoi(e) != 0) ? 1 : 0;
+    const char* m = getenv("PAD_MOTION");
+    const uint8_t want = (e && atoi(e) != 0) || (m && m[0] == '1');
     const uint8_t cur = vm_read8(kSixAxisByte);
     if (cur != want) vm_write8(kSixAxisByte, want);
     fprintf(stderr, "[sixaxis] default: byte [%08X] was %u -> %u (TOD_SIXAXIS=%s)\n",
@@ -46,3 +47,9 @@ void run()
 struct Starter { Starter() { std::thread(run).detach(); } } s_starter;
 
 }  // namespace
+
+/* PAD_MOTION changed in a menu: the game's own row goes with it, or the sensors are on and nobody reads them. */
+extern "C" void tod_sixaxis_follow(int on)
+{
+    if (g_rsx_engine_frame >= kWaitFrames) vm_write8(kSixAxisByte, on ? 1 : 0);
+}

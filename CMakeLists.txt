@@ -94,7 +94,16 @@ if(_P002)
     tod_lift_rename("${SPAWN6_PPU_002}" "${CMAKE_BINARY_DIR}/gen/ppu_fx4/ppu_recomp_002.cpp" 005F9998 SPAWN7_PPU_002)
     # 12/11: effect event dispatcher func_005F5C80 (foreign classes use their source level's effect conduit, fximport=)
     tod_lift_rename("${SPAWN7_PPU_002}" "${CMAKE_BINARY_DIR}/gen/ppu_fx5/ppu_recomp_002.cpp" 005F5C80 SPAWN_PPU_002)
-    list(TRANSFORM RECOMP_SOURCES REPLACE "^${_P002}$" "${SPAWN_PPU_002}")
+    # issue #43: free camera, the main camera's world matrix func_00599480 (tod_freecam.cpp, TOD_FREECAM)
+    tod_lift_rename("${SPAWN_PPU_002}" "${CMAKE_BINARY_DIR}/gen/ppu_freecam/ppu_recomp_002.cpp" 00599480 FREECAM_PPU_002)
+    # 22/12 (player report #217451: endless clear of a broken list): the animation nodes' follower lists (tod_list_guard.cpp, TOD_LIST_FIX)
+    tod_lift_rename("${FREECAM_PPU_002}" "${CMAKE_BINARY_DIR}/gen/ppu_list1/ppu_recomp_002.cpp" 0048F2D0 LIST1_PPU_002)
+    tod_lift_rename("${LIST1_PPU_002}" "${CMAKE_BINARY_DIR}/gen/ppu_list2/ppu_recomp_002.cpp" 0048F320 LIST2_PPU_002)
+    tod_lift_rename("${LIST2_PPU_002}" "${CMAKE_BINARY_DIR}/gen/ppu_list3/ppu_recomp_002.cpp" 0048F380 LIST3_PPU_002)
+    # 28/12 (#50): heap free and heap destroy, for the menus' reserve (tod_menu_alloc.cpp)
+    tod_lift_rename("${LIST3_PPU_002}" "${CMAKE_BINARY_DIR}/gen/ppu_malloc1/ppu_recomp_002.cpp" 005BEAF0 MALLOC1_PPU_002)
+    tod_lift_rename("${MALLOC1_PPU_002}" "${CMAKE_BINARY_DIR}/gen/ppu_malloc2/ppu_recomp_002.cpp" 005BE778 MALLOC2_PPU_002)
+    list(TRANSFORM RECOMP_SOURCES REPLACE "^${_P002}$" "${MALLOC2_PPU_002}")
 endif()
 # 1.2.1: TOD_ARMOR_LOOK / TOD_REMOVE_HELMET hooks (armor getter func_001E2110, head read in func_001E4CC0) in ppu_recomp_000.cpp
 set(_P000 "")
@@ -110,8 +119,15 @@ if(_P000)
     include("${CMAKE_CURRENT_SOURCE_DIR}/tools/combat_log_ppu_patch.cmake")
     combat_log_ppu_patch("${ARMOR_LOOK_PPU_000}" "${CMAKE_BINARY_DIR}/gen/ppu_combat/ppu_recomp_000.cpp" COMBAT_LOG_PPU_000)
     # 15/11 research: hook on func_000BD078 (r3 = health component, r4 = hit record), TOD_COMBAT_LOG=3 logs "[hit]"
-    tod_lift_rename("${COMBAT_LOG_PPU_000}" "${CMAKE_BINARY_DIR}/gen/ppu_hit/ppu_recomp_000.cpp" 000BD078 HIT_PPU_000)
-    list(TRANSFORM RECOMP_SOURCES REPLACE "^${_P000}$" "${HIT_PPU_000}")
+    tod_lift_rename("${COMBAT_LOG_PPU_000}" "${CMAKE_BINARY_DIR}/gen/ppu_hit/ppu_recomp_000.cpp" 000BD078 HIT0_PPU_000)
+    # 21/12 (#39 #42 #46): area damage probe, TOD_COMBAT_LOG=3
+    tod_lift_rename("${HIT0_PPU_000}" "${CMAKE_BINARY_DIR}/gen/ppu_area1/ppu_recomp_000.cpp" 000BAAB8 HIT1_PPU_000)
+    tod_lift_rename("${HIT1_PPU_000}" "${CMAKE_BINARY_DIR}/gen/ppu_area2/ppu_recomp_000.cpp" 000BA0D8 HIT_PPU_000)
+    # issue #22: TOD_MOUSE_DIRECT (tod_mouse_cam.cpp): follow camera update, yaw, pitch
+    tod_lift_rename("${HIT_PPU_000}" "${CMAKE_BINARY_DIR}/gen/ppu_mcam1/ppu_recomp_000.cpp" 00070CF8 MCAM1_PPU_000)
+    tod_lift_rename("${MCAM1_PPU_000}" "${CMAKE_BINARY_DIR}/gen/ppu_mcam2/ppu_recomp_000.cpp" 0006D4A8 MCAM2_PPU_000)
+    tod_lift_rename("${MCAM2_PPU_000}" "${CMAKE_BINARY_DIR}/gen/ppu_mcam3/ppu_recomp_000.cpp" 0006D518 MCAM_PPU_000)
+    list(TRANSFORM RECOMP_SOURCES REPLACE "^${_P000}$" "${MCAM_PPU_000}")
 endif()
 # wide120: hook on the UI pixel transform (func_00660CD8, patched copy of ppu_recomp_003.cpp in build/gen/ppu); TOD_ASPECT_UI at run time
 if(EXISTS "${RECOMP_DIR}/ppu_recomp_003.cpp")
@@ -131,7 +147,18 @@ if(EXISTS "${RECOMP_DIR}/ppu_recomp_003.cpp")
     tod_lift_rename("${SPAWN5_PPU_003}" "${CMAKE_BINARY_DIR}/gen/ppu_ty2/ppu_recomp_003.cpp" 006510E8 SPAWN6_PPU_003)
     # 12/11: spawn by ART id func_0068EC48 (foreign code uses its source level's ids, combat_log.cpp)
     tod_lift_rename("${SPAWN6_PPU_003}" "${CMAKE_BINARY_DIR}/gen/ppu_ty8/ppu_recomp_003.cpp" 0068EC48 SPAWN_PPU_003)
-    list(TRANSFORM RECOMP_SOURCES REPLACE "^${RECOMP_DIR}/ppu_recomp_003.cpp$" "${SPAWN_PPU_003}")
+    # 22/12 (player report #186082): Anark's element tree with a zeroed link (tod_list_guard.cpp)
+    tod_elem_store_patch("${SPAWN_PPU_003}" "${CMAKE_BINARY_DIR}/gen/ppu_elem1/ppu_recomp_003.cpp" 00765CC8 00765D78 00765DB8 ELEM1_PPU_003)
+    tod_elem_store_patch("${ELEM1_PPU_003}" "${CMAKE_BINARY_DIR}/gen/ppu_elem2/ppu_recomp_003.cpp" 00765AAC 00765B68 00765BA8 ELEM2_PPU_003)
+    tod_lift_rename("${ELEM2_PPU_003}" "${CMAKE_BINARY_DIR}/gen/ppu_elem3/ppu_recomp_003.cpp" 00761CAC ELEM3_PPU_003)
+    tod_lift_rename("${ELEM3_PPU_003}" "${CMAKE_BINARY_DIR}/gen/ppu_elem4/ppu_recomp_003.cpp" 00765CC8 ELEM4_PPU_003)
+    tod_lift_rename("${ELEM4_PPU_003}" "${CMAKE_BINARY_DIR}/gen/ppu_elem5/ppu_recomp_003.cpp" 00765AAC ELEM5_PPU_003)
+    tod_lift_rename("${ELEM5_PPU_003}" "${CMAKE_BINARY_DIR}/gen/ppu_elem6/ppu_recomp_003.cpp" 007653C4 ELEM6_PPU_003)
+    tod_lift_rename("${ELEM6_PPU_003}" "${CMAKE_BINARY_DIR}/gen/ppu_elem7/ppu_recomp_003.cpp" 007654F8 ELEM7_PPU_003)
+    # 28/12 (#50): the menus' allocator (tod_menu_alloc.cpp) and luaD_throw, to log an error nobody handles (lua_eh.cpp)
+    tod_lift_rename("${ELEM7_PPU_003}" "${CMAKE_BINARY_DIR}/gen/ppu_malloc3/ppu_recomp_003.cpp" 006A9ED0 MALLOC3_PPU_003)
+    tod_lift_rename("${MALLOC3_PPU_003}" "${CMAKE_BINARY_DIR}/gen/ppu_malloc4/ppu_recomp_003.cpp" 00671AB8 MALLOC4_PPU_003)
+    list(TRANSFORM RECOMP_SOURCES REPLACE "^${RECOMP_DIR}/ppu_recomp_003.cpp$" "${MALLOC4_PPU_003}")
 endif()
 # 12/11: object pool allocation func_00252588 (TOD_TYPE_TRACE, why a foreign type cannot be built)
 if(EXISTS "${RECOMP_DIR}/ppu_recomp_011.cpp")
@@ -147,7 +174,14 @@ if(EXISTS "${RECOMP_DIR}/ppu_recomp_001.cpp")
     tod_lift_rename("${DIFF_PPU_001}" "${CMAKE_BINARY_DIR}/gen/ppu_diff2/ppu_recomp_001.cpp" 002CE5F0 DIFF_PPU_001B)
     # 17/11: the decrypter minigame step func_003B7AA8 (decrypt_fps.cpp, TOD_DECRYPT_FPS, issue #30)
     tod_lift_rename("${DIFF_PPU_001B}" "${CMAKE_BINARY_DIR}/gen/ppu_dec30/ppu_recomp_001.cpp" 003B7AA8 DIFF_PPU_001C)
-    list(TRANSFORM RECOMP_SOURCES REPLACE "^${RECOMP_DIR}/ppu_recomp_001.cpp$" "${DIFF_PPU_001C}")
+    # 22/12 (Reddit R10): the show() of the subtitle message box func_0025F198 (tod_subtitle_box.cpp, TOD_SUBTITLE_BOX)
+    tod_lift_rename("${DIFF_PPU_001C}" "${CMAKE_BINARY_DIR}/gen/ppu_subs/ppu_recomp_001.cpp" 0025F198 SUBS_PPU_001)
+    # 22/12: the egg's hatch func_0035BC10 (tod_zurkon.cpp, TOD_ZURKON_WEAPON: two robots at V5)
+    tod_lift_rename("${SUBS_PPU_001}" "${CMAKE_BINARY_DIR}/gen/ppu_zk/ppu_recomp_001.cpp" 0035BC10 ZK0_PPU_001)
+    # 01/01: the robot's update func_0035A0C8 (tod_zurkon.cpp: the first of the two robots must not leave)
+    tod_lift_rename("${ZK0_PPU_001}" "${CMAKE_BINARY_DIR}/gen/ppu_zk2/ppu_recomp_001.cpp" 0035A0C8 ZK_PPU_001)
+    set_source_files_properties(src/stubs/tod_zurkon.cpp PROPERTIES COMPILE_DEFINITIONS TOD_ZURKON_DEPLOY_HOOK=1)
+    list(TRANSFORM RECOMP_SOURCES REPLACE "^${RECOMP_DIR}/ppu_recomp_001.cpp$" "${ZK_PPU_001}")
 endif()
 # 09/11: the menus' UI vertex copies (func_0081A728 from func_00629180) wait for the renderer at a new pass (vendor flicker)
 set(_P004 "")
@@ -291,15 +325,29 @@ set(PORT_SOURCES
     src/stubs/aspect_hor.cpp         # r121u: TOD_ASPECT Hor+ (render camera FOV)
     src/stubs/combat_log.cpp         # 10/11: TOD_COMBAT_LOG (damage sent/applied, XP per weapon)
     src/stubs/tod_zurkon.cpp         # 11/11: TOD_ZURKON_WEAPON (Mr. Zurkon as a weapon)
+    src/stubs/tod_weapon_opts.cpp    # TOD_BUZZ_BOOST, TOD_NANO_NOWAIT (optional weapon tweaks)
     src/stubs/armor_look.cpp         # 1.2.1: TOD_ARMOR_LOOK, TOD_REMOVE_HELMET (Ratchet's look with armor)
-    src/stubs/diff_lock.cpp          # 16/11: TOD_DIFF_LOCK, TOD_DIFFICULTY (dynamic difficulty held at the chosen level)
+    src/stubs/diff_lock.cpp          # 16/11: TOD_DIFF_LOCK (dynamic difficulty locked at medium)
     src/stubs/decrypt_fps.cpp        # 17/11: TOD_DECRYPT_FPS (decrypter minigame at 60 fps, issue #30)
     src/stubs/ui_sync.cpp            # 09/11: menus wait for the renderer before rewriting UI vertices (vendor flicker)
+    src/stubs/tod_list_guard.cpp     # broken animation lists / Anark element tree: no endless loop (TOD_LIST_FIX)
+    src/stubs/tod_menu_alloc.cpp     # the menus' allocator never hands out address 4 (TOD_MENU_ALLOC_FIX, #50)
+    src/stubs/tod_menu_mem.cpp       # how full the menus' two fixed heaps are (TOD_MENU_MEM=seconds)
+    src/stubs/tod_pause_idle.cpp     # TOD_PAUSE_IDLE: the movie thread sleeps while it has no movie
+    src/stubs/tod_subtitle_box.cpp   # TOD_SUBTITLE_BOX=0: subtitles without the dark box
+    src/stubs/tod_freecam.cpp        # issue #43: TOD_FREECAM (free camera, F6)
+    src/stubs/tod_mouse_cam.cpp      # issue #22: TOD_MOUSE_DIRECT (mouse turns the follow camera)
+    src/stubs/tod_weather.cpp        # RSX_WEATHER_FX: level weather kind and intensity for the host rain/snow
+    src/stubs/tod_waves.cpp          # TOD_WAVES: waves of the level's own enemies around Ratchet
+    src/stubs/tod_hero_state_log.cpp # TOD_HERO_STATE_LOG: hero state byte + Cross presses
     src/kernel/edgezlib_native.cpp
     src/input/host_input.cpp
+    src/input/tod_dpad_weapons.cpp  # TOD_DPAD_WEAPONS: D-pad left/right = previous/next wheel weapon
     src/input/key_bindings.cpp       # keyboard / mouse bindings (KEY_* in tod.ini, F1 page Controls tab)
     src/input/tod_bot.cpp           # TOD_BOT waypoint bot for benchmarks
-    src/input/tod_autopilot.cpp     # TOD_AUTOPILOT: Ratchet plays by himself (tests)
+    src/input/tod_autopilot.cpp     # TOD_AUTOPILOT: Ratchet plays by himself (agent tests)
+    src/input/tod_loadout.cpp       # F1 > Loadout: armor, health and weapon levels, saves held
+    src/input/tod_fight.cpp         # F1 > Boss fights: the player's own fights, saved and started again
     src/input/tod_cheat.cpp         # TOD_CHEAT cheat menu (god, heal, bolts, ammo, status)
     src/input/tod_rwatch.cpp        # research 12/11: rwatch= read watch on a guest page (who reads a table)
     src/input/tod_dualsense.cpp     # DualSense adaptive triggers per weapon (+ speaker)
@@ -308,7 +356,10 @@ set(PORT_SOURCES
     src/patches/level_streams.cpp
     src/patches/menu_archive.cpp     # patched Options archive built at start (TOD_MENU)
     src/patches/mods.cpp             # mods\ folder: files read instead of the game's (TOD_MODS)
+    src/ui/tod_teleport_pics.cpp     # pictures and names of the teleport window (F5)
+    src/ui/tod_photo.cpp             # photo mode: PNG of the frame, on-screen note (F9 with the free camera)
     src/ui/tod_overlay.cpp           # F1 / SELECT held settings page (Dear ImGui over the D3D12 present)
+    src/ui/tod_zurkon_icon.cpp       # Mr. Zurkon's icon, read from the player's pause scene
     src/ui/tod_logv2_host.cpp        # logv2: host fields of the structured log (CPU/GPU/RAM, threads, position, F7 mark)
     ${TOD_IMGUI_SOURCES}
     src/ui/tod_settings_menu.cpp     # ANTIALIASING row of the game's Options page (host natives)
@@ -320,6 +371,7 @@ set(PORT_SOURCES
     src/install/self.cpp
     src/install/iso.cpp
     src/install/install.cpp
+    src/install/first_run.cpp       # nobat: double-click start (log\tod.log, install window)
 )
 if(TOD_COLL_SYNC)
     list(APPEND PORT_SOURCES src/stubs/coll_sync.cpp)   # q89: SPU_COLL_SYNC, func_004A3288 (synchronous collision slot)
@@ -346,6 +398,7 @@ add_executable(${PROJECT_NAME}
     ${RECOMP_SOURCES}
     ${SPU_SOURCES}
     ${TOD_ICON_RC}
+    $<$<BOOL:${WIN32}>:${CMAKE_SOURCE_DIR}/res/tod.manifest>
 )
 
 # The lifted SPU code: same x86-64 level as the PPU code (main.cpp checks the CPU);
@@ -419,6 +472,12 @@ if(WIN32 AND TOD_SYMBOLS)
     target_link_options(${PROJECT_NAME} PRIVATE /DEBUG /OPT:REF /OPT:ICF /PDBALTPATH:tod.pdb)
 endif()
 
+if(MSVC)
+    # The guest main thread runs on the process main thread: 1 MB (the linker default) against 256 MB for the other guest
+    # threads (sys_ppu_thread.c). 64 MB reserved, committed on demand (issue #47: stack overflow after 87 minutes).
+    target_link_options(${PROJECT_NAME} PRIVATE /STACK:67108864)
+endif()
+
 # lua_eh.cpp throws C++ exceptions through lifted code (Lua longjmp). /EHs, not
 # /EHsc: with /EHsc extern "C" callees (ps3_indirect_call) are assumed not to
 # throw and the catch can be optimised away. (Appended after the /Z7 block,
@@ -450,7 +509,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE ps3recomp_runtime)
 set_target_properties(${PROJECT_NAME} PROPERTIES LINKER_LANGUAGE CXX)
 
 if(WIN32)
-    target_link_libraries(${PROJECT_NAME} PRIVATE dbghelp user32 gdi32 winmm d3d12 dxgi)
+    target_link_libraries(${PROJECT_NAME} PRIVATE dbghelp user32 gdi32 winmm d3d12 dxgi comctl32 ole32 uuid shell32 windowscodecs)
     # Console program by default while bringing the port up (logs on stdout/stderr).
     # -DTOD_CONSOLE=OFF links a windowed program.
     option(TOD_CONSOLE "Link tod.exe as a console program" ON)
@@ -503,6 +562,9 @@ if(MSVC)
                      "/clang:-ffp-contract=off" "/clang:-fno-math-errno")
                 if(TOD_X86_LEVEL MATCHES "v3|v4|haswell|skylake|znver")
                     set_property(SOURCE src/main.cpp APPEND PROPERTY COMPILE_DEFINITIONS TOD_X86_V3)
+                elseif(TOD_X86_LEVEL MATCHES "v2")
+                    # cpu2: tod_v2.exe, for CPUs without AVX2/FMA (issues #7, #15); main.cpp checks SSE4.2/POPCNT
+                    set_property(SOURCE src/main.cpp APPEND PROPERTY COMPILE_DEFINITIONS TOD_X86_V2)
                 endif()
             endif()
         endif()

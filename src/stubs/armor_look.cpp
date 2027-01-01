@@ -20,6 +20,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
 
 void func_001E2110_lifted(ppu_context* ctx);
 
@@ -81,12 +85,22 @@ uint64_t tod_hero_mesh_mask(uint32_t moby, uint64_t mask)
         fprintf(stderr, "[mesh] hero %08X mask %016llX (show %llX hide %llX) table: %s\n", moby, (unsigned long long)mask,
                 (unsigned long long)show, (unsigned long long)hide, t);
     }
+    { /* 29/12 (user): the last armor's helmet covers the whole head, so for armor 4 func_001E4CC0 skips the roles +0x4 and +0x2F (the
+       * face), which every other look gets. With that armor and Ratchet's own head on (TOD_REMOVE_HELMET) only his teeth and cap
+       * were left: the two are added back. Table: +0x24 armor 4's body, +0x3 the head. */
+      const uint32_t cls = vm_read32(moby + 0x54), tab = cls ? vm_read32(cls + 0x6C) : 0;
+      auto bit = [&](uint32_t role) { const uint32_t g = vm_read8(tab + role); return g < 64 ? 1ull << g : 0ull; };
+      if (tab && (mask & bit(0x24)) && (mask & bit(0x3))) mask |= bit(0x4) | bit(0x2F); }
     { /* TOD_BAREFOOT=1 (09/11): with the suit body (group 1) the striped skin's body (group 47) is drawn too; the renderer
-       * keeps only its feet and drops the suit's boots (rsx_draw_engine.c eng_barefoot). Only the suit, no armor (the user's choice, 09/11). Read ONCE, like the renderer does
-       * (its filter is baked into the vertex cache): turned on mid-game it would show the whole striped body; the option is
-       * "at the next start" in the menus. */
-      static int bf = -1;
-      if (bf < 0) { const char* e = getenv("TOD_BAREFOOT"); bf = e && e[0] == '1'; fprintf(stderr, "[armor] barefoot: %s\n", bf ? "on" : "off"); }
+       * keeps only its feet and drops the suit's boots (rsx_draw_engine.c eng_barefoot). Only the suit, no armor (the user's choice, 09/11). Read on
+       * every hero update: the menus change it mid-game, and the renderer follows (the flag is part of its vertex-cache key). */
+      static int bf = -1; char e[8] = "";
+#ifdef _WIN32
+      GetEnvironmentVariableA("TOD_BAREFOOT", e, sizeof e);   /* live: the menu changes it */
+#else
+      { const char* v = getenv("TOD_BAREFOOT"); if (v) snprintf(e, sizeof e, "%s", v); }
+#endif
+      if (bf != (e[0] == '1')) { bf = e[0] == '1'; fprintf(stderr, "[armor] barefoot: %s\n", bf ? "on" : "off"); }
       if (bf && (mask & 2ull)) mask |= 1ull << 47;
     }
     return (mask | show) & ~hide;

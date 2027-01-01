@@ -1,5 +1,75 @@
 # Changelog
 
+## 2.0.0 (1 January 2027)
+
+The last planned version of the port.
+
+### Fixed
+- Weapons that sometimes did no damage: Fusion Grenade, Predator Launcher, Shock Ravager and other weapons with explosions or projectiles (#39, #42, #46). Same cause: the Tornado Launcher sometimes hurt Ratchet (#29).
+- A freeze where the game stopped forever while waiting for an animation job. We could trigger it on purpose and it no longer happens. It is very likely the one reported in #23, #31, #35, #36, #37, #44, #51 and #52, but that is not proven. If it still happens, wait about 10 seconds, close the game and attach `log\tod.log`.
+- A freeze when entering the options menu, reported by one player: the damaged menu data is now repaired.
+- The game could close by itself with exit code 1 when the menus ran out of small memory blocks. This is very likely what happened in #50.
+- Odd arcs, hatching and halos on Ratchet's face in cutscenes.
+- Cobalia's water was too bright and blocky (#34).
+- Clank and the wrench sometimes vanished from Ratchet's back, for example on Kreeli Comet: the game ran out of slots for visible objects. The cause of other things that vanish may be the same.
+- The game did not start from a folder whose name has letters outside the Windows code page, and could not open levels from very deep folders.
+- The game could stop forever when leaving Cobalia with the teleport menu.
+
+### Changed
+- No more `Install.bat` / `Play.bat`: start `tod.exe`. It installs on the first run and writes `log\tod.log`.
+- The zip no longer contains `tod.ini`, so unpacking over an old folder keeps your settings.
+- Most settings now apply at once; the game language still needs a restart.
+- The game threads get more stack space, after a report of "ran out of stack space" (#47). We can't confirm that it fixes that crash.
+- A late sound block is now covered instead of leaving a gap (#2, #44, #45). We could not reproduce the crackling, so it may still happen.
+- Processors without AVX2 get a second, compatible executable, picked automatically (SSE4.2 needed). Not tested on a real old processor (#7, #15).
+- Fewer hitches in heavy fights: video memory is reused more (17 slow frames instead of 41 in our test fight on Rykan V, and about 900 MB less at 4K).
+- The executable is now optimised with a profile taken from a real fight, so the busiest scenes cost less processor time.
+- The game uses less processor time while paused.
+- The experimental ray-traced ambient occlusion and screen-space reflections are gone. Old lines in `tod.ini` do no harm.
+
+### New, off by default
+Turn these on in the options menu or in the F1 page.
+- A "Remastered effects" page: better water, fire and explosions, sparks, ice, foliage, metal, stone and cloth, eyes, fur, sky, snow and rain, reflections on shiny floors, light from fire and lasers, heat haze, contact shadows, light shafts, depth of field, adaptive brightness, vignette, motion blur, film grain.
+- Live effect viewer: with the free camera on, F11 stops the world, orbits the camera and tunes the active effects.
+- FSR 1 and FSR 2 upscaling (#4), and sharper full-screen movies (FSR 1).
+- Free camera and photo mode on F6 (#43): stop the world, zoom, tilt, save a PNG with F9.
+- Wider field of view while playing.
+- D-pad left / right to change weapon.
+- Subtitles without the dark box.
+- Enemy waves.
+- Boss fights replayed from the F1 page, and a loadout tab (armour, weapons and levels).
+- Nanoswarmer without the long wait between swarms; stronger Buzz Blades (1.5x damage, 300 ammo).
+- Direct mouse camera (#22): the mouse turns the camera itself instead of acting as a stick. Aiming views may not be covered.
+- Controller motion sensors (#38), for controllers that have them (tried with a DualSense over Bluetooth).
+- Mr. Zurkon as a weapon, sold in the shop.
+- The F1 cheats and options also in the game's menus (creating, renaming and deleting your own fights stays in F1).
+- Teleport window (F5) with pictures, and a selector for 69 cutscenes and movies. Pictures are made on your PC as you visit.
+
+### Known bugs
+Not fixed, because we could not reproduce them. A log helps (`log\tod.log`, plus the planet and what you were doing):
+- A crash in the Clank section on Fastoon (#40).
+- Walking bird enemies on Fastoon that may take no explosion damage (#46).
+- Sound that crackles in heavy fights (#2, #44, #45). Raising `AUDIO_LATENCY_MS` in `tod.ini`, for example to 48, may help.
+- Some screens in levels may flicker now and then.
+- Plants that disappear, reported by one player.
+- In borderless window mode the game got stuck twice while starting, out of a very large number of starts; the cause is unknown. If it happens, close it and start it again.
+
+Still open:
+- The frame rate can drop below 60 fps in the busiest fights and places (#48).
+- At 4K with MSAA x8 and every remastered effect on, a long and very crowded fight can need more than 8 GB of video memory: the frame rate then drops hard and the game can stop for about half a second. On an 8 GB card use MSAA x4.
+- The port's own windows (F1, F5, yes / no boxes, save list) have no sounds.
+- Barefoot Ratchet only works with the base suit.
+- The game's own dynamic difficulty (`TOD_DIFF_LOCK = 0`) climbs too fast. By default the difficulty stays at the level you pick.
+- The smoke of Clank's rocket boost can appear late the first time.
+- The on-screen combat log is a beta.
+
+### Known limits
+- The new graphics effects cost graphics card time.
+- Better fur does not show while armour or a helmet is worn.
+- Far from Ratchet the free camera shows missing parts of the level: the game does not draw them.
+- Not tested on Linux, Steam Deck or a real processor without AVX2.
+- No HDR (#27). Only the European disc (BCES00052) is supported (#32).
+
 ## 1.3.0 (17 November 2026)
 
 **Renderer speed-ups for big fights, QUIT in the menus, a new save picker, a difficulty selector and many fixes.**

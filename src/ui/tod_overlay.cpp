@@ -22,7 +22,7 @@
  * renderer re-reads its display settings at the window pump (g_rsx_display_reload),
  * anisotropy and anti-aliasing are plain globals, the button prompts re-read their
  * variable four times a second. TOD_FPS and PS3_LANG are read once at start: they say
- * "(requires restart)" until then. The rows under "Coming soon" are placeholders.
+ * "(requires restart)" until then.
  *
  * The "Cheats" tab (tod_cheat.cpp): toggles (God mode, Infinite ammo, the game's Big head / Enemy big head /
  * Mirror level) and one-shot buttons (Heal, +100,000 bolts, All weapons) act at once, no Apply: each press
@@ -67,12 +67,18 @@
 #include <vector>
 
 #include "imgui.h"
+#include "tod_teleport_pics.h"
+extern "C" int tod_photo_note(char* out, int n);   /* tod_photo.cpp */
 #include "imgui_internal.h"   /* alert10: ImFontAtlasTextureBlockQueueUpload for the game-font glyphs */
 #include "backends/imgui_impl_dx12.h"
 
 #include "rsx_d3d12_engine.h"
+#include "rsx_tune.h"
+#include "stubs/tod_freecam.h"
 #include "settings.h"
 #include "input/key_bindings.h"
+#include "input/tod_loadout.h"
+#include "input/tod_fight.h"
 #include "update/update_check.h"    /* 1.01: version, update check */
 
 extern "C" {
@@ -90,12 +96,26 @@ extern float g_tod_ui_k;                    /* src/main.cpp: 1 = off, else (16/9
 const char* tod_menu_text(int id);
 float tod_fe_gap720(void);                 /* tod_settings_menu.cpp (10/11): the main menu bar per language */
 float tod_fe_shift720(void);
+extern "C" void tod_aspect_reload(void);    /* src/main.cpp */
+extern "C" void tod_weather_restore(void);  /* src/stubs/tod_weather.cpp */
+static std::atomic<uint64_t> s_view_later;  /* F11 with the free camera turned on in this run: until when the notice shows */
+extern "C" void tod_fov_set(const char* v);  /* src/stubs/aspect_hor.cpp */
+extern "C" void tod_freecam_set(const char* v);      /* src/stubs/tod_freecam.cpp */
+extern "C" void tod_discord_set(const char* v);      /* src/discord/discord_rpc.cpp */
+extern "C" void cellPad_motion_set(int on);          /* ps3recomp libs/input/cellPad.c */
+extern "C" void tod_audio_boost_set(const char* v);  /* src/main.cpp */
 float tod_aspect_frame(void);              /* src/main.cpp (10/11): TOD_ASPECT's frame shape, 0 = off */
 int tod_pause_hint_state(void);            /* tod_settings_menu.cpp (10/11): a pause-menu list is up with the focus */
 int tod_prompts_glyph(uint32_t cp, uint8_t* rgba, int cap, int* w, int* h);   /* src/patches/prompts.cpp (10/11) */
 extern "C" void tod_fps_apply_live(const char* v);   /* main.cpp (usr123): the FPS limit, applied live */
 extern "C" void tod_level_go(const char* level_const, const char* folder, const char* spot);   /* vram124 */
 extern "C" int tod_level_go_state(void);
+static void quit_to_title();
+extern "C" void tod_lua_drop_warps(void);   /* tod_cheat.cpp: forget the warps that have not run */
+extern "C" void tod_sixaxis_follow(int on);  /* src/patches/sixaxis_default.cpp */
+extern "C" int tod_cutscene_on(void);       /* tod_weather.cpp: an in-engine cutscene plays */
+extern "C" void tod_lua_drop_movies(void);  /* tod_cheat.cpp: forget the movie that has not started */
+extern "C" int tod_lua_waiting(void);        /* tod_cheat.cpp: a chunk given to tod_lua_enqueue has not run yet */
 extern "C" void tod_lua_enqueue(const char* chunk);
 extern "C" void tod_tp_log(const char* fmt, ...);   /* tod_logv2_host.cpp: stderr + "teleport" event */   /* tod_cheat.cpp (usr123): a Lua chunk for the guest thread */
 extern "C" void tod_logv2_mark(void);                 /* tod_logv2_host.cpp: F7 "mark" event in the structured log */
@@ -130,6 +150,11 @@ void tod_input_reload(void);                   /* host_input.cpp: re-read the KE
 #define CELL_PAD_CTRL_SQUARE   0x8000
 #endif
 
+void tod_zurkon_icon_draw(float W, float H, int sel);      /* src/ui/tod_zurkon_icon.cpp */
+bool tod_zurkon_icon_vendor();                             /* the weapon vendor's: on screen? */
+void tod_zurkon_icon_vendor_draw(float W, float H);
+
+extern "C" void rsx_host_mouse_hide_idle(int on);   /* rsx_host_mouse.h */
 namespace {
 
 /* ---- the settings ---------------------------------------------------------- */
@@ -148,8 +173,7 @@ struct Row {
     int tab;
     int running = -1, saved = -1, pending = -1;   /* choice indices; -1: a value not in the list */
     std::string other;   /* that value */
-    bool soon = false;   /* a placeholder: greyed, "coming soon" */
-    bool info = false;   /* 1.2 Credits tab: a read-only line like a placeholder, drawn in normal colour */
+    bool soon = false;   /* plain text (Credits): not a setting, never selected */
     int cheat = 0;       /* 1: toggle, 2: button (Cheats tab), 3: button (an action, any tab): acts at once, never in tod.ini, never "unapplied" */
     const char* cmd_on = NULL;    /* cheat commands (tod_cheat.cpp): toggle on / off, or the button's */
     const char* cmd_off = NULL;
@@ -159,13 +183,14 @@ struct Row {
     /* Controls tab (keys136): such a row has cheat == 3 (so the Apply / Discard / Defaults loops skip it: it applies and
      * is written to tod.ini at once). ctl: 1 key binding of kb::Action `bind`, 2 mouse button / wheel binding of
      * kb::MouseSlot `bind` (choices = the pad button it presses), 3 the "Reset to defaults" button, 4 a plain choice
-     * (TOD_MOUSE, TOD_MOUSE_SENS, TOD_MOUSE_INVERT_Y; r.pending is the shown choice). */
+     * (TOD_MOUSE, TOD_MOUSE_SENS, TOD_MOUSE_INVERT_Y; r.pending is the shown choice), 5 a Loadout row (tod_loadout.h, bind = item),
+     * 6 a Boss fights row (tod_fight.h, bind = item). */
     int ctl = 0;
     int bind = -1;
 };
 
-enum { TAB_VIDEO, TAB_SYSTEM, TAB_CHEATS, TAB_CONTROLS, TAB_SOON, TAB_CREDITS, NTABS };
-const char* const kTabName[NTABS] = { "Video", "System", "Cheats", "Controls", "Coming soon", "Credits" };
+enum { TAB_VIDEO, TAB_REMASTERED, TAB_SYSTEM, TAB_CHEATS, TAB_LOADOUT, TAB_FIGHTS, TAB_CONTROLS, TAB_CREDITS, NTABS };
+const char* const kTabName[NTABS] = { "Video", "Remastered", "System", "Cheats", "Loadout", "Boss fights", "Controls", "Credits" };
 
 std::vector<Row> s_rows;
 bool s_rows_init;
@@ -193,6 +218,8 @@ void add_controls_rows()
     ctl_row(4, "TOD_MOUSE", "Mouse camera",
             "The mouse turns the camera and aims, with the buttons below. Hides the cursor in the window; F1 or Alt+Tab free it.",
             { { "0", "Off" }, { "1", "On" } }, kb::kMouseDefaultOn ? 1 : 0, "Mouse");
+    ctl_row(4, "TOD_MOUSE_DIRECT", "Direct mouse camera", "The camera turns exactly as far as the mouse moves, without the stick's speed limit. Needs Mouse camera on.",
+            { { "0", "Off" }, { "1", "On" } }, 0, NULL);
     ctl_row(4, "TOD_MOUSE_SENS", "Mouse sensitivity", "How fast the camera follows the mouse. Capped by the game's Camera Speed option.",
             { { "0.5", "0.5x (slow)" }, { "0.75", "0.75x" }, { "1", "1x" }, { "1.5", "1.5x" }, { "2", "2x" }, { "3", "3x (fast)" } }, 2, NULL);
     ctl_row(4, "TOD_MOUSE_INVERT_Y", "Mouse: invert vertical", "Moving the mouse towards you looks up instead of down.",
@@ -229,6 +256,13 @@ void init_rows()
     add({ "RSX_SCALE", "Internal resolution",
           "The resolution the game is rendered at (the window size does not change). Costs performance: 4K needs a powerful GPU.",
           { { "1", "720p (native)" }, { "1.5", "1080p" }, { "2", "1440p" }, { "3", "4K" } }, 0, true, TAB_VIDEO });
+    add({ "RSX_UPSCALE", "Upscaling",
+          "The scene is drawn at the internal resolution and enlarged by this factor; health, ammo and text are drawn at the larger size. "
+          "Helps when the graphics card is the limit: lower the internal resolution and enlarge.",
+          { { NULL, "Off" }, { "1.3", "1.3x" }, { "1.5", "1.5x" }, { "2", "2x" } }, 0, true, TAB_VIDEO });
+    add({ "RSX_FSR", "Upscaling method",
+          "Used when Upscaling is on. FSR 2 rebuilds more detail from the last frames, but may leave faint trails behind characters. FSR 1 uses one frame.",
+          { { NULL, "FSR 1" }, { "2", "FSR 2" } }, 0, true, TAB_VIDEO });
     add({ "RSX_DISPLAY", "Window mode",
           "Windowed, borderless window or exclusive fullscreen. Changing it rebuilds the swap chain: a frame or two of black.",
           { { "windowed", "Windowed" }, { "borderless", "Borderless" }, { "fullscreen", "Fullscreen" } }, 0, true, TAB_VIDEO });
@@ -237,13 +271,16 @@ void init_rows()
           { { NULL, "1280x720" }, { "1600x900", "1600x900" }, { "1920x1080", "1920x1080" }, { "2560x1440", "2560x1440" } },
           0, true, TAB_VIDEO });
     add({ "TOD_ASPECT", "Aspect ratio",
-          "For ultrawide screens: a wider view, the HUD and menus stay 16:9 in the middle. Auto = the shape of the screen (of the window size in windowed mode). Applies at the next launch.",
+          "For ultrawide screens: a wider view, the HUD and menus stay 16:9 in the middle. Auto = the shape of the screen (of the window size in windowed mode).",
           { { NULL, "16:9 (original)" }, { "21:9", "21:9" }, { "43:18", "3440x1440 (43:18)" }, { "32:9", "32:9" }, { "auto", "Auto" } },
-          0, false, TAB_VIDEO });
+          0, true, TAB_VIDEO });
     s_rows.back().experimental = true;
+    add({ "TOD_FOV", "Field of view",
+          "A wider view while you play, in degrees. Cutscenes stay as they were.",
+          { { NULL, "Original" }, { "5", "+5" }, { "10", "+10" }, { "15", "+15" }, { "20", "+20" } }, 0, true, TAB_VIDEO });
     add({ "RSX_CROP_BARS", "Crop black bars",
-          "The game draws 704 lines inside a 720-line frame, as on the PS3 (TVs hid the thin bars at the top and bottom). On cuts them and stretches the picture 2.3% taller. Applies at the next launch.",
-          { { NULL, "Off" }, { "8", "On" } }, 0, false, TAB_VIDEO });
+          "The game draws 704 lines inside a 720-line frame, as on the PS3 (TVs hid the thin bars at the top and bottom). On cuts them and stretches the picture 2.3% taller.",
+          { { NULL, "Off" }, { "8", "On" } }, 0, true, TAB_VIDEO });
     add({ "RSX_VSYNC", "VSync", "Syncs presentation to the monitor. Off allows more fps than the refresh rate (with tearing).",
           { { "1", "On" }, { "0", "Off" } }, 0, true, TAB_VIDEO });
     add({ "TOD_FPS", "FPS limit",
@@ -254,26 +291,93 @@ void init_rows()
           0, true, TAB_VIDEO });
     add({ "RSX_ANISO", "Anisotropic filtering", "Sharper textures on ground and walls seen at an angle.",
           { { "1", "Trilinear (off)" }, { "2", "2x" }, { "4", "4x" }, { "8", "8x" }, { "16", "16x" } }, 4, true, TAB_VIDEO });
-    add({ "RSX_TEX_LOD_BIAS", "Texture sharpness", "Negative values pick sharper texture detail levels (more shimmer on fine patterns). Applies at the next launch.",
-          { { "0", "Default" }, { "-0.5", "Sharper" }, { "-1", "Sharpest" } }, 0, false, TAB_VIDEO });
-    add({ "RSX_SHADOW_SCALE", "Shadow resolution", "Resolution multiplier of the per-object shadow maps on top of the internal resolution. Applies at the next launch.",
-          { { "1", "Standard" }, { "2", "High" }, { "4", "Very high" } }, 1, false, TAB_VIDEO });
-    add({ "RSX_BLOOM_SCALE", "Bloom resolution", "Resolution multiplier of the bloom blur chain on top of the internal resolution. Applies at the next launch.",
-          { { "1", "Standard" }, { "2", "High" }, { "4", "Very high" } }, 1, false, TAB_VIDEO });
+    add({ "RSX_TEX_LOD_BIAS", "Texture sharpness", "Negative values pick sharper texture detail levels (more shimmer on fine patterns).",
+          { { "0", "Default" }, { "-0.5", "Sharper" }, { "-1", "Sharpest" } }, 0, true, TAB_VIDEO });
+    add({ "RSX_SHADOW_SCALE", "Shadow resolution", "Resolution multiplier of the per-object shadow maps on top of the internal resolution.",
+          { { "1", "Standard" }, { "2", "High" }, { "4", "Very high" } }, 1, true, TAB_VIDEO });
+    add({ "RSX_BLOOM_SCALE", "Bloom resolution", "Resolution multiplier of the bloom blur chain on top of the internal resolution.",
+          { { "1", "Standard" }, { "2", "High" }, { "4", "Very high" } }, 1, true, TAB_VIDEO });
     add({ "TOD_FPS_COUNTER", "FPS counter",
           "Shows the frame rate in the top-right corner. Detailed adds the frame time, the 1% low (last 5 s), the GPU and CPU load and the video memory use.",
           { { "0", "Off" }, { "1", "FPS" }, { "2", "Detailed" } }, 0, true, TAB_VIDEO });
-    add({ "RT_AO", "Ray-traced ambient occlusion",
-          "Contact shadows in corners, under objects and around characters, traced on the GPU (needs an RTX 20 / RDNA2 or newer GPU, ~1 ms). Experimental: not re-tested on this version, can darken dark scenes.",
-          { { NULL, "Off" }, { "1", "On" } }, 0, false, TAB_VIDEO });
-    s_rows.back().experimental = true;
-    add({ "RT_AO_QUALITY", "Ray tracing quality", "Rays per pixel and resolution of the ray-traced effects. High uses the most rays (cleaner, costs more). Experimental: not re-tested on this version.",
-          { { "0", "Low" }, { "1", "Medium" }, { "2", "High" } }, 1, false, TAB_VIDEO });
-    s_rows.back().experimental = true;
-    add({ "RSX_SSR", "Screen-space reflections",
-          "Metal, glass and wet surfaces reflect the visible scene (from the previous frame) instead of only the blurry environment picture; the picture is kept where the ray leaves the screen. Applies at the next launch. Experimental: not re-tested on this version.",
-          { { NULL, "Off" }, { "1", "On" } }, 0, false, TAB_VIDEO });
-    s_rows.back().experimental = true;
+    add({ "RSX_WATER_FX", "Better water",
+          "Water and other liquids get moving waves, clearer depth, foam at the shore and stronger reflections. Costs some GPU time.",
+          { { NULL, "Off" }, { "1", "On" }, { "2", "Strong" } }, 0, true, TAB_REMASTERED });
+    add({ "RSX_FLOOR_REFL", "Floor reflections",
+          "Shiny floors, like metal, marble and ice, mirror what is on the screen: characters, walls, lights. Costs some GPU time.",
+          { { NULL, "Off" }, { "1", "On" }, { "2", "Strong" } }, 0, true, TAB_REMASTERED });
+    add({ "RSX_FX_PLUS", "Better smoke, fire and shots",
+          "Fuller smoke and steam. Fire, lasers, shots and explosions glow and light up what is around them. Costs some GPU time.",
+          { { NULL, "Off" }, { "1", "On" }, { "2", "Strong" } }, 0, true, TAB_REMASTERED });
+    add({ "RSX_SPARKS_FX", "Better sparks",
+          "Sparks get a white-hot core, throw off smaller ones that fall, and cool down. Costs some GPU time.",
+          { { NULL, "Off" }, { "1", "On" }, { "2", "Strong" } }, 0, true, TAB_REMASTERED });
+    add({ "RSX_LIGHTS", "Light from fire and lasers",
+          "Lasers, fire and explosions light up the floors and walls near them. Costs some GPU time.",
+          { { NULL, "Off" }, { "1", "On" }, { "2", "Strong" } }, 0, true, TAB_REMASTERED });
+    add({ "RSX_HEAT", "Heat haze",
+          "The air shimmers above fire, and explosions keep the colours of flame instead of turning white.",
+          { { NULL, "Off" }, { "1", "On" }, { "2", "Strong" } }, 0, true, TAB_REMASTERED });
+    add({ "RSX_ICE_FX", "Better ice and glass",
+          "Ice and glass reflect the scene, with depth, bright edges and glints. Costs some GPU time.",
+          { { NULL, "Off" }, { "1", "On" }, { "2", "Strong" } }, 0, true, TAB_REMASTERED });
+    add({ "RSX_FUR", "Better fur",
+          "Real depth for the fur on Ratchet's ears, relief on his nose and eyebrows. Costs a little GPU time.",
+          { { NULL, "Off" }, { "1", "On" }, { "2", "Strong" } }, 0, true, TAB_REMASTERED });
+    add({ "RSX_EYE_FX", "Better eyes",
+          "The eyes of Ratchet and other characters shine and mirror the scene. Costs a little GPU time.",
+          { { NULL, "Off" }, { "1", "On" }, { "2", "Strong" } }, 0, true, TAB_REMASTERED });
+    add({ "RSX_METAL_FX", "Better metal",
+          "Clank, the wrench and polished metal mirror the scene around them. Costs some GPU time.",
+          { { NULL, "Off" }, { "1", "On" }, { "2", "Strong" } }, 0, true, TAB_REMASTERED });
+    add({ "RSX_VEG_FX", "Better foliage",
+          "Leaves and trees sway in the wind, catch the light and look sharper. Costs some GPU time.",
+          { { NULL, "Off" }, { "1", "On" }, { "2", "Strong" } }, 0, true, TAB_REMASTERED });
+    add({ "RSX_GI", "Bounced light",
+          "Light bounces between nearby surfaces and corners get softer shadows, worked out from what is on the screen. Costs some GPU time.",
+          { { NULL, "Off" }, { "1", "On" }, { "2", "Strong" } }, 0, true, TAB_REMASTERED });
+    add({ "RSX_MATERIAL_FX", "Better materials",
+          "Cloth, leather, wood and stone get more relief and grain. Costs some GPU time.",
+          { { NULL, "Off" }, { "1", "On" }, { "2", "Strong" } }, 0, true, TAB_REMASTERED });
+    add({ "RSX_SKY_FX", "Better sky",
+          "Clouds drift and change shape, with sunlight on their edges. Costs some GPU time.",
+          { { NULL, "Off" }, { "1", "On" }, { "2", "Strong" } }, 0, true, TAB_REMASTERED });
+    add({ "RSX_DOF", "Depth of field",
+          "What is out of focus gets softly blurred, mostly in cutscenes. Costs some GPU time.",
+          { { NULL, "Off" }, { "1", "On" }, { "2", "Strong" } }, 0, true, TAB_REMASTERED });
+    add({ "RSX_AUTO_EXPOSURE", "Adaptive brightness",
+          "The picture slowly adapts to dark and bright places, like an eye.",
+          { { NULL, "Off" }, { "1", "On" } }, 0, true, TAB_REMASTERED });
+    add({ "RSX_VIGNETTE", "Vignette",
+          "The corners of the picture are slightly darker.",
+          { { NULL, "Off" }, { "1", "On" } }, 0, true, TAB_REMASTERED });
+    add({ "RSX_CONTACT_SHADOWS", "Contact shadows",
+          "Small shadows where feet and objects touch the ground. Costs some GPU time.",
+          { { NULL, "Off" }, { "1", "On" }, { "2", "Strong" } }, 0, true, TAB_REMASTERED });
+    add({ "RSX_LIGHT_SHAFTS", "Light shafts",
+          "Rays of light from the bright sky. Costs some GPU time.",
+          { { NULL, "Off" }, { "1", "On" }, { "2", "Strong" } }, 0, true, TAB_REMASTERED });
+    add({ "RSX_MOTION_BLUR", "Motion blur",
+          "The scene blurs when the camera turns fast; characters stay sharp. Costs some GPU time.",
+          { { NULL, "Off" }, { "1", "On" }, { "2", "Strong" } }, 0, true, TAB_REMASTERED });
+    add({ "RSX_CHROMATIC", "Chromatic aberration",
+          "Colours split slightly towards the edges, like a real lens.",
+          { { NULL, "Off" }, { "1", "On" }, { "2", "Strong" } }, 0, true, TAB_REMASTERED });
+    add({ "RSX_LENS_FLARE", "Lens flares",
+          "Reflections in the lens from the sun and strong lights. Costs some GPU time.",
+          { { NULL, "Off" }, { "1", "On" }, { "2", "Strong" } }, 0, true, TAB_REMASTERED });
+    add({ "RSX_SHARPEN", "Sharpening",
+          "Fine details stand out more. Costs some GPU time.",
+          { { NULL, "Off" }, { "1", "On" }, { "2", "Strong" } }, 0, true, TAB_REMASTERED });
+    add({ "RSX_MOVIE_FSR", "Sharper movies (FSR 1)",
+          "The full-screen movies are enlarged with AMD FSR 1. Menus and subtitles do not change.",
+          { { NULL, "Off" }, { "1", "On" } }, 0, true, TAB_REMASTERED });
+    add({ "RSX_GRAIN", "Film grain",
+          "A fine grain over the game and the movies, like film. The F1 page stays clean.",
+          { { NULL, "Off" }, { "1", "Light" }, { "2", "Medium" }, { "3", "Strong" } }, 0, true, TAB_REMASTERED });
+    add({ "RSX_WEATHER_FX", "Better snow and rain",
+          "Denser snow and rain in depth, in the levels that have them.",
+          { { NULL, "Off" }, { "1", "On" }, { "2", "Strong" } }, 0, true, TAB_REMASTERED });
 
     add({ "PS3_LANG", "Language",
           "The console system language the game sees: text, voices, subtitles.",
@@ -282,6 +386,9 @@ void init_rows()
             { "finnish", "Finnish" }, { "swedish", "Swedish" }, { "danish", "Danish" }, { "norwegian", "Norwegian" },
             { "korean", "Korean" }, { "chinese_t", "Chinese (Traditional)" }, { "japanese", "Japanese" } },
           0, false, TAB_SYSTEM });
+    add({ "TOD_SUBTITLE_BOX", "Subtitle box",
+          "Off: the subtitles are drawn without the dark box behind them. Applies at once.",
+          { { NULL, "On" }, { "0", "Off" } }, 0, true, TAB_SYSTEM });
     add({ "TOD_PROMPTS", "Button prompts",
           "The button icons the game shows. Auto follows player 1's controller (the keyboard if it was used last).",
           { { NULL, "Auto" }, { "ps3", "PlayStation 3" }, { "ps4", "PlayStation 4" }, { "ps5", "PlayStation 5" },
@@ -298,8 +405,17 @@ void init_rows()
           "On: let Ratchet breathe a little easier. The helmet comes off, the armor stays and still protects him.",
           { { NULL, "Off" }, { "1", "On" } }, 0, true, TAB_SYSTEM });
     add({ "TOD_BAREFOOT", "Barefoot",
-          "On: like the old days on Veldin, Ratchet goes barefoot, boots off (with the base suit, or Armor look: Hidden). Applies at the next start.",
-          { { NULL, "Off" }, { "1", "On" } }, 0, false, TAB_SYSTEM });
+          "On: like the old days on Veldin, Ratchet goes barefoot, boots off (with the base suit, or Armor look: Hidden). Applies at once.",
+          { { NULL, "Off" }, { "1", "On" } }, 0, true, TAB_SYSTEM });
+    add({ "TOD_FREECAM", "Free camera (F6)",
+          "F6 detaches the camera: WASD to move, Q / E up / down, mouse or right stick to look, Shift faster. Photo mode: Space stops the world, wheel zooms, Z / X tilt, R resets, F9 saves a PNG in screenshots. F6 again gives the game back. F11 stops the world and opens the effect viewer: a camera around Ratchet and sliders for the new effects (F11 needs a restart after turning this on).",
+          { { NULL, "Off" }, { "1", "On" } }, 0, true, TAB_SYSTEM });
+    add({ "TOD_DPAD_WEAPONS", "D-pad weapon change",
+          "On: D-pad left / right equips the previous / next weapon of the quick select ring.",
+          { { NULL, "Off" }, { "1", "On" } }, 0, true, TAB_SYSTEM });
+    add({ "TOD_WAVES", "Enemy waves",
+          "Waves of the level's own enemies appear around Ratchet. Applies at once.",
+          { { NULL, "Off" }, { "1", "Small" }, { "2", "Medium" }, { "3", "Large" } }, 0, true, TAB_SYSTEM });
     {
         Row r{ NULL, "Saves folder", "Opens the folder that holds your saves in Explorer. PS3_SAVEDATA_ROOT in tod.ini moves it; "
                "the layout (one BCES00052_SAVE_<n> folder per save) is the one RPCS3 uses.",
@@ -365,17 +481,39 @@ void init_rows()
     toggle("Enemy big head", "The game's own ENEMY_BIGHEAD cheat: enemies with big heads.", "cheat=3:1", "cheat=3:0", 103, NULL);
     toggle("Mirror level", "The game's own MIRROR_LEVEL cheat: the level is mirrored. May need a level reload to take effect.", "cheat=11:1", "cheat=11:0", 111, NULL);
 
-    const char* soon = "Coming in a future version.";
-    const char* names[][2] = {
-        { "Field of view (FOV)", "" }, { "Shadows", "" }, { "Motion blur", "" }, { "Post-processing", "" },
-        { "View distance", "" }, { "Ray tracing: shadows", "" }, { "Ray tracing: reflections", "" },
-        { "Ray tracing: global illumination", "" } };
-    for (auto& n : names) {
-        Row r{ NULL, n[0], soon, { { NULL, "Coming soon" } }, 0, false, TAB_SOON };
-        r.soon = true;
+    /* Loadout: the values are the game's, read and changed by tod_loadout.cpp. */
+    auto loadout = [](int item, const char* label, const char* desc, const char* group) {
+        Row r{ NULL, label, desc, { { NULL, "" } }, 0, true, TAB_LOADOUT };
+        r.cheat = 3; r.ctl = 5; r.bind = item; r.group = group;
         r.running = r.saved = r.pending = 0;
         add(r);
+    };
+    loadout(LOADOUT_RESTORE, "My own equipment", "Puts back the armor, health and weapons you had before the first change here, and saving works again.", NULL);
+    loadout(LOADOUT_ARMOR, "Armor", "Wears this armor now, bought or not. Higher armors take away more damage.", "Ratchet");
+    loadout(LOADOUT_HP_MAX, "Maximum health", "Ratchet's maximum health, refilled when you change it.", NULL);
+    loadout(LOADOUT_HP, "Current health", "Ratchet's health right now, as a part of the maximum.", NULL);
+    for (int id = 1; id < LOADOUT_WEAPONS; id++) {
+        const char* n = tod_loadout_weapon_name(id);
+        if (n) loadout(LOADOUT_WEAPON + id, n, id < 16 ? "Locked, or unlocked at this level with full ammo. V6 to V10 exist only in challenge mode."
+                                                       : "Locked, or unlocked with full ammo.", id == 1 ? "Weapons" : id == 16 ? "Devices" : NULL);
     }
+
+    /* Boss fights: kept in tod_fights.txt, started by tod_fight.cpp. */
+    auto fight = [](int item, const char* label, const char* desc, const char* group) {
+        Row r{ NULL, label, desc, { { NULL, "" } }, 0, true, TAB_FIGHTS };
+        r.cheat = 3; r.ctl = 6; r.bind = item; r.group = group;
+        r.running = r.saved = r.pending = 0;
+        add(r);
+    };
+    fight(FIGHT_PICK, "Fight", "Left and right choose a fight: the ready-made ones come first, with the equipment of that point of the story, then yours.", NULL);
+    fight(FIGHT_START, "Fight this boss", "Loads the boss's level, gives you the equipment of this fight and starts it. Your save files are not touched.", NULL);
+    fight(FIGHT_NEW, "New fight", "Adds a fight that uses the armor, health and weapons you have right now. Set them in the Loadout tab first.", "Your fights");
+    fight(FIGHT_NAME, "Name", "Type the new name on the keyboard. Enter keeps it, Esc cancels.", NULL);
+    fight(FIGHT_BOSS, "Boss", "The boss of this fight.", NULL);
+    fight(FIGHT_EQUIP, "Equipment", "Replaces this fight's equipment with the armor, health and weapons you have right now.", NULL);
+    fight(FIGHT_DELETE, "Delete this fight", "Removes it from the list.", NULL);
+    fight(FIGHT_END, "Stop fighting", "Goes back to the main menu, where you can load your save and go on with the story.", NULL);
+
     /* 1.2 Credits tab: the port's own page (never the game's credits). Supporters: one line each, added per release. */
     {
         const char* lines[][3] = {   /* label, description, group heading */
@@ -395,7 +533,7 @@ void init_rows()
         };
         for (auto& l : lines) {
             Row r{ NULL, l[0], l[1], { { NULL, "" } }, 0, false, TAB_CREDITS };
-            r.soon = true; r.info = true; r.group = l[2];
+            r.soon = true; r.group = l[2];
             r.running = r.saved = r.pending = 0;
             add(r);
         }
@@ -418,6 +556,7 @@ int find_choice(const Row& r, const char* v)
     }
     if (v && (!strcmp(v, "0") || !_stricmp(v, "off")) && !strcmp(r.key, "RSX_AA")) return find_choice(r, NULL);
     if (v && !strcmp(v, "1") && !strcmp(r.key, "RSX_AA")) return find_choice(r, "fxaa");
+    if (v && !strcmp(v, "0") && !strcmp(r.key, "RSX_GRAIN")) return find_choice(r, NULL);
     if (v && !strcmp(r.key, "RSX_WINDOW") && !strcmp(v, "1280x720")) return find_choice(r, NULL);
     if (v && !strcmp(r.key, "PS3_LANG") && !_stricmp(v, "english")) return find_choice(r, NULL);
     return -1;
@@ -465,14 +604,18 @@ void write_ini(const std::vector<std::pair<std::string, const char*>>& kv)
     std::vector<std::string> lines;
     bool crlf = false;
     if (FILE* f = fopen(path, "rb")) {
-        char buf[1024];
-        while (fgets(buf, sizeof buf, f)) {
-            std::string l(buf);
-            if (l.size() >= 2 && l[l.size() - 2] == '\r') crlf = true;
-            while (!l.empty() && (l.back() == '\n' || l.back() == '\r')) l.pop_back();
-            lines.push_back(l);
-        }
+        char buf[4096];
+        std::string all;
+        while (const size_t n = fread(buf, 1, sizeof buf, f)) all.append(buf, n);
         fclose(f);
+        for (size_t at = 0; at < all.size();) {
+            const size_t nl = all.find('\n', at), end = nl == std::string::npos ? all.size() : nl;
+            std::string l = all.substr(at, end - at);
+            if (nl != std::string::npos && !l.empty() && l.back() == '\r') crlf = true;
+            while (!l.empty() && l.back() == '\r') l.pop_back();
+            lines.push_back(l);
+            at = end + 1;
+        }
     }
     for (const auto& p : kv) {
         const std::string& key = p.first;
@@ -485,7 +628,7 @@ void write_ini(const std::vector<std::pair<std::string, const char*>>& kv)
                 s++;
                 while (*s == ' ' || *s == '\t') s++;
             }
-            if (strncmp(s, key.c_str(), key.size())) continue;
+            if (_strnicmp(s, key.c_str(), key.size())) continue;   /* the environment does not tell cases apart */
             const char* e = s + key.size();
             while (*e == ' ' || *e == '\t') e++;
             if (*e != '=') continue;
@@ -503,13 +646,17 @@ void write_ini(const std::vector<std::pair<std::string, const char*>>& kv)
             else if (!as_comment) lines.push_back(line);
         }
     }
-    if (FILE* f = fopen(path, "wb")) {
-        for (const std::string& l : lines) fprintf(f, "%s%s", l.c_str(), crlf ? "\r\n" : "\n");
-        fclose(f);
-        fprintf(stderr, "[overlay] saved %s\n", path);
-    } else {
-        fprintf(stderr, "[overlay] could not write %s\n", path);
+    /* into a new file, then in its place: a crash or a power cut here never leaves half a tod.ini */
+    const std::string part = std::string(path) + ".new";
+    bool ok = false;
+    if (FILE* f = fopen(part.c_str(), "wb")) {
+        ok = true;
+        for (const std::string& l : lines) ok = fprintf(f, "%s%s", l.c_str(), crlf ? "\r\n" : "\n") > 0 && ok;
+        ok = fclose(f) == 0 && ok;
+        ok = ok && MoveFileExA(part.c_str(), path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+        if (!ok) remove(part.c_str());
     }
+    fprintf(stderr, ok ? "[overlay] saved %s\n" : "[overlay] could not write %s\n", path);
 }
 
 std::string s_status;
@@ -525,31 +672,45 @@ bool dirty()
 
 int s_fps_mode;     /* TOD_FPS_COUNTER: 0 off, 1 FPS, 2 Detailed (read by the render thread) */
 
+/* A row that applies at once: the environment, the renderer's own copies, the display reload. Window thread. */
+void apply_live(const char* key, const char* v)
+{
+    _putenv_s(key, v ? v : "");             /* "" removes it */
+    rsx_opt_set(key, v);                    /* the effects: from the next frame (rsx_tune.h) */
+    if (!strcmp(key, "TOD_FOV")) tod_fov_set(v);
+    for (const char* k : { "TOD_ASPECT", "RSX_WINDOW", "RSX_DISPLAY" })   /* the last two: "auto" follows the window */
+        if (!strcmp(key, k)) tod_aspect_reload();
+    if (!strcmp(key, "TOD_FREECAM")) tod_freecam_set(v);
+    if (!strcmp(key, "TOD_DISCORD")) tod_discord_set(v);
+    if (!strcmp(key, "PAD_MOTION")) { cellPad_motion_set(v && v[0] == '1'); tod_sixaxis_follow(v && v[0] == '1'); }
+    if (!strcmp(key, "PPU_AUDIO_BOOST")) tod_audio_boost_set(v);
+    if (!strcmp(key, "RSX_ANISO")) g_rsx_aniso = v ? atoi(v) : 16;
+    if (!strcmp(key, "TOD_FPS_COUNTER")) s_fps_mode = v ? atoi(v) : 0;
+    if (!strcmp(key, "TOD_FPS")) tod_fps_apply_live(v);   /* usr123: main.cpp (the menu value wins over the start-up environment) */
+    bool display = false;
+    if (!strcmp(key, "RSX_AA")) {
+        g_rsx_aa_pending = !v ? 0 : !strcmp(v, "fxaa") ? 1 : !strcmp(v, "msaa2") ? 2 : !strcmp(v, "msaa4") ? 4 : !strcmp(v, "msaa8") ? 8 : 0;
+        display = true;
+    }
+    for (const char* k : { "RSX_DISPLAY", "RSX_VSYNC", "RSX_SCALE", "RSX_WINDOW", "RSX_SHADOW_SCALE", "RSX_BLOOM_SCALE", "RSX_UPSCALE" })
+        if (!strcmp(key, k)) display = true;
+    if (display) g_rsx_display_reload = 1;
+}
+
 void apply_and_save()
 {
     std::vector<std::pair<std::string, const char*>> kv;
-    bool display = false;
     for (Row& r : s_rows) {
         if (r.soon || r.cheat || r.pending == r.saved) continue;
         const char* v = r.pending >= 0 ? r.choices[r.pending].value : r.other.c_str();
         kv.push_back({ r.key, v });
         r.saved = r.pending;
+        tod_env_track(r.key);   /* a restart takes it from tod.ini, live or not */
         if (!r.live) continue;
-        _putenv_s(r.key, v ? v : "");       /* "" removes it */
+        apply_live(r.key, v);
         r.running = r.pending;
-        if (!strcmp(r.key, "RSX_ANISO")) g_rsx_aniso = v ? atoi(v) : 16;
-        if (!strcmp(r.key, "TOD_FPS_COUNTER")) s_fps_mode = v ? atoi(v) : 0;
-        if (!strcmp(r.key, "TOD_FPS")) tod_fps_apply_live(v);   /* usr123: live, main.cpp */
-        if (!strcmp(r.key, "RSX_AA")) {
-            g_rsx_aa_pending = !v ? 0 : !strcmp(v, "fxaa") ? 1 : !strcmp(v, "msaa2") ? 2 : !strcmp(v, "msaa4") ? 4 : !strcmp(v, "msaa8") ? 8 : 0;
-            display = true;
-        }
-        if (!strcmp(r.key, "RSX_DISPLAY") || !strcmp(r.key, "RSX_VSYNC") || !strcmp(r.key, "RSX_SCALE") ||
-            !strcmp(r.key, "RSX_WINDOW"))
-            display = true;
         fprintf(stderr, "[overlay] %s = %s%s\n", r.key, v ? v : "(default)", "");
     }
-    if (display) g_rsx_display_reload = 1;
     if (kv.empty()) { say("No changes."); return; }
     write_ini(kv);
     bool restart = false;
@@ -583,6 +744,19 @@ const int kCapCancel = -1, kCapClear = -2, kCapReserved = -3;   /* codes of a ca
 
 bool controls_capturing() { return s_cap_row.load() >= 0; }
 
+/* Boss fights: the name being typed (render thread; the window thread only reads the flag). */
+std::atomic<bool> s_name_on{ false };
+std::string s_name;
+void name_end(bool keep)
+{
+    if (!s_name_on.exchange(false) || !keep) return;
+    tod_fight_rename(s_name);
+}
+void name_char(int c)
+{
+    if (s_name_on.load() && c >= 32 && c < 127 && c != '|' && s_name.size() < 32 && (c != ' ' || !s_name.empty())) s_name += (char)c;
+}
+
 /* The shown value of a Controls row. */
 std::string controls_value_text(const Row& r)
 {
@@ -592,6 +766,8 @@ std::string controls_value_text(const Row& r)
         return vk ? kb::key_name(vk) : "(none)";
     }
     if (r.ctl == 3) return r.choices[0].text;
+    if (r.ctl == 5) return tod_loadout_text(r.bind);
+    if (r.ctl == 6) return r.bind == FIGHT_NAME && s_name_on.load() ? s_name + "_" : tod_fight_text(r.bind);
     return r.pending >= 0 ? r.choices[r.pending].text : "?";
 }
 
@@ -684,6 +860,20 @@ void controls_change(Row& r, int dir)
         say("Press the new key (or a mouse button). Esc cancels, Backspace clears.");
     } else if (r.ctl == 3) {
         controls_reset_all();
+    } else if (r.ctl == 5) {
+        say(tod_loadout_change(r.bind, dir).c_str());
+    } else if (r.ctl == 6) {
+        const bool typing = s_name_on.load();
+        name_end(true);                          /* a click on another row, or on this one again, keeps the name */
+        if (r.bind == FIGHT_NAME) {
+            if (typing) return;
+            if (!tod_fight_can_edit()) { say("This fight is ready-made and stays as it is: press Create to make your own."); return; }
+            s_name = tod_fight_name();
+            s_name_on.store(true);
+        } else if (r.bind == FIGHT_END) {
+            if (tod_fight_running()) quit_to_title();
+            else say("No fight is running.");
+        } else say(tod_fight_change(r.bind, dir).c_str());
     } else if (r.ctl == 2 || r.ctl == 4) {
         const int n = (int)r.choices.size();
         r.pending = (r.pending + dir + n) % n;
@@ -735,7 +925,7 @@ void controls_wm_key(uintptr_t wp, intptr_t lp)
 /* ---- input ------------------------------------------------------------------ */
 
 enum Act { A_UP, A_DOWN, A_LEFT, A_RIGHT, A_ACCEPT, A_BACK, A_TAB_NEXT, A_TAB_PREV, A_APPLY, A_REVERT, A_CLOSE, A_CLEAR };
-struct Ev { int kind; float a, b; };   /* kind: 0 act, 1 mouse move, 2 mouse button (a=btn, b=down), 3 wheel, 4 Controls capture (a=code) */
+struct Ev { int kind; float a, b; };   /* kind: 0 act, 1 mouse move, 2 mouse button (a=btn, b=down), 3 wheel, 4 Controls capture (a=code), 5 a typed character (a) */
 
 std::atomic<bool> s_open{false};
 std::atomic<bool> s_want_toggle{false};
@@ -746,6 +936,14 @@ bool s_cs_init;
 
 void push(const Ev& e) { EnterCriticalSection(&s_cs); if (s_ev.size() < 512) s_ev.push_back(e); LeaveCriticalSection(&s_cs); }
 void push_capture(int code) { push({ 4, (float)code, 0 }); }
+
+static volatile HWND s_game_hwnd;   /* menu117: the window that really delivers messages to overlay_message */
+/* A page of ours opened or closed: show or hide the pointer now, not at the next movement. */
+void cursor_refresh()
+{
+    const HWND w = s_game_hwnd;
+    if (w && GetForegroundWindow() == w) PostMessageA(w, WM_SETCURSOR, (WPARAM)w, MAKELPARAM(HTCLIENT, WM_MOUSEMOVE));
+}
 
 /* ---- save-slot picker (svpick) ----------------------------------------------------------------------------------------
  * cellSaveDataListLoad2/ListSave2 (cellSaveData.c) call pick_hook() on the guest thread, which blocks there on a condition
@@ -805,6 +1003,7 @@ int pick_hook(int is_save, int n, const char* const* names, const char* const* i
     g_cellPad_input_block = 1;
     s_pick_drawn.store(0);
     s_pick_on.store(true);
+    cursor_refresh();
     fprintf(stderr, "[savepick] picker open (%s, %d entries, preselected #%d)\n", is_save ? "save" : "load", n, s_pick_sel);
     const uint64_t t0 = GetTickCount64();
     int r = -3;
@@ -821,6 +1020,7 @@ int pick_hook(int is_save, int n, const char* const* names, const char* const* i
         if (drawn && now - drawn > 6000) { no_ui = true; break; }               /* stopped drawing: do not hang the game */
     }
     s_pick_on.store(false);
+    cursor_refresh();
     if (no_ui) {
         fprintf(stderr, "[savepick] picker could not be drawn -> automatic pick\n");
         g_cellPad_input_block = s_open.load() ? 1 : (prev_block ? 1 : 0);
@@ -835,7 +1035,9 @@ void set_open(bool on)
 {
     if (s_open.load() == on) return;
     s_open.store(on);
+    cursor_refresh();
     s_cap_row.store(-1);      /* a Controls capture ends with the page */
+    if (!on) s_name_on.store(false);
     g_cellPad_input_block = on ? 1 : 0;
     if (on) s_want_toggle.store(true);     /* the render thread refreshes the rows */
     fprintf(stderr, "[overlay] %s (input to the game %s)\n", on ? "open" : "closed", on ? "blocked" : "restored");
@@ -844,23 +1046,37 @@ void set_open(bool on)
 extern "C" void tod_menu_apply_key_win(const char* key, const char* v);
 
 /* ---- usr123: TELEPORT MENU (EXPERIMENTAL / debug, TOD_TELEPORT=1 or the System tab; F5) ----------------------------------
- * Left: the 19 levels (the current one marked). Right: its warp points (tod_teleport_data.inc, from WIKI_CHEAT.md sec. 4).
+ * Left: the 19 levels (the current one marked). Right: a picture per warp point (tod_teleport_data.inc, from WIKI_CHEAT.md sec. 4;
+ * pictures: tod_teleport_pics.h).
  * A warp point of the CURRENT level is a hero_warp(Ratchet1,<volume>) run live on the guest thread (tod_lua_enqueue, same path as
- * TOD_LUA_EXEC). Another level cannot be loaded from inside a running level, so it restarts tod.exe on -level;<name> (same environment, the
- * log keeps going, the warp runs 45 s after the start); the new process id is printed ("[teleport] relaunched pid N") and written to
+ * TOD_LUA_EXEC). Another level is loaded in this process like the ship does (tod_level_go). The restart button starts tod.exe again on
+ * -level;<name> (same environment, the log keeps going, the warp runs 45 s after the start); the new process id is printed ("[teleport] relaunched pid N") and written to
  * teleport_pid.txt (an agent holding the game lock must -Register that id). */
 #include "tod_teleport_data.inc"
+#include "tod_film_list.inc"
 std::atomic<bool> s_tp_open{ false };
 int s_tp_sel = -1;                  /* level selected in the list (-1: the current one) */
 char s_tp_cur[64];                  /* the level the loader names (refreshed every second while open) */
 std::string s_tp_msg;
+std::atomic<bool> s_tp_forget{ false };   /* closed (window thread): the render thread frees the pictures */
+/* The picture to take once Ratchet has arrived somewhere (at = 0: none). tour: the point of the level being visited, -1 = no tour. */
+struct TpShot { std::string level, point; double at = 0; bool travel = false; } s_tp_shot;
+int s_tp_tour = -1, s_tp_tour_lev = -1;
+/* MOVIES (29/12, user): every movie of the game in the same window. One made with the game's engine (_rt) plays in its own level,
+ * a video (_fmv) where Ratchet is. step 1: its level is loading, 2: waiting for a hero, 3: on screen, its picture is taken at `at`. */
+struct TpFilmRun { int f = -1, step = 0, tries = 0; double at = 0, t_in = 0; bool asked = false; bool closed = false; } s_tp_film;
+bool s_tp_films = false;            /* the right side shows movies, not places */
+std::atomic<bool> s_tp_tour_stop{ false };   /* the window was closed: nobody wants to be moved around while playing */
+const double kTpSettle = 5.0;       /* seconds from a warp to its picture: textures in, camera behind the hero */
 bool tp_enabled() { const char* e = getenv("TOD_TELEPORT"); return e && e[0] == '1'; }
 void tp_set_open(bool on)
 {
     if (s_tp_open.load() == on) return;
     s_tp_open.store(on);
+    cursor_refresh();
     if (!s_open.load()) g_cellPad_input_block = on ? 1 : 0;
     if (on) { s_tp_sel = -1; s_tp_msg.clear(); }
+    else { s_tp_forget.store(true); s_tp_tour_stop.store(true); }
     tod_tp_log("[teleport] menu %s\n", on ? "open" : "closed");
 }
 /* vram124: LEVEL_* constant of the game's Lua for a level folder name */
@@ -876,98 +1092,440 @@ void tp_go(const char* level, const char* spot)
     const char* e = getenv("TOD_TELEPORT_RELAUNCH");
     if (e && e[0] == '1') { tp_relaunch(level, spot); return; }
     tod_level_go(tp_level_const(level).c_str(), level, spot);
-    s_tp_msg = std::string("Going to ") + level + " with your inventory (loads in a few seconds)";
+    s_tp_msg = std::string("Going to ") + tp_level_title(level) + " with your inventory (loads in a few seconds)";
+}
+/* The planets for the pause menu's CHEAT page (tod_settings_menu.cpp). */
+extern "C" const char* tod_tp_planet(int i) { return i >= 0 && i < (int)(sizeof kTpLevels / sizeof kTpLevels[0]) ? tp_level_title(kTpLevels[i].name) : NULL; }
+extern "C" void tod_tp_travel(int i) { if (tod_tp_planet(i)) tod_level_go(tp_level_const(kTpLevels[i].name).c_str(), kTpLevels[i].name, NULL); }
+/* nobat: CreateProcess for the restarts (teleport, back to the main menu). No console when this process has none
+ * (double-click start: log\tod.log), and out of the launcher's job (first_run.cpp, and tod.exe -> tod_v2.exe), which
+ * ends its processes when the first game process ends. Without the breakaway when the job does not allow it. */
+/* God mode and infinite ammo as they are NOW (menu or command), not as TOD_CHEAT had them when this process started: every
+ * restart (an option that needs one, back to the main menu, teleport) used to turn them off without a word. */
+static tod_env_list env_with_cheats(tod_env_list env)
+{
+    const char* e = getenv("TOD_CHEAT");
+    std::string old = e ? e : ""; size_t at = env.size();
+    for (size_t i = 0; i < env.size(); i++) if (env[i].first == "TOD_CHEAT") { at = i; old = env[i].second; }
+    std::string out, tok;
+    for (size_t i = 0; i <= old.size(); i++) {
+        const char c = i < old.size() ? old[i] : ',';
+        if (!strchr(",; \t\r\n", c)) { tok += c; continue; }
+        if (!tok.empty() && tok != "god" && tok != "god=1" && tok != "god=0" && tok != "nogod" &&
+            tok != "ammo" && tok != "ammo=1" && tok != "ammo=0" && tok != "noammo") out += (out.empty() ? "" : ",") + tok;
+        tok.clear();
+    }
+    if (tod_cheat_state(0)) out += out.empty() ? "god" : ",god";
+    if (tod_cheat_state(1)) out += out.empty() ? "ammo" : ",ammo";
+    if (at < env.size()) env[at].second = out;
+    else if (out != old) env.push_back({ "TOD_CHEAT", out });
+    return env;
+}
+bool tod_relaunch_create(const char* exe, std::string& cl, const tod_env_list& env, STARTUPINFOA* si, PROCESS_INFORMATION* pi)
+{
+    std::vector<wchar_t> block = tod_env_child_block(env_with_cheats(env));
+    const DWORD base = CREATE_UNICODE_ENVIRONMENT | (GetConsoleWindow() ? 0 : CREATE_NO_WINDOW);
+    /* only out of our own launcher's job: a test harness that ends its runs by closing a job keeps the restart in it */
+    const char* lj = getenv("TOD_LAUNCHER_JOB");
+    if (lj && lj[0] == '1' &&
+        CreateProcessA(exe, &cl[0], NULL, NULL, TRUE, base | CREATE_BREAKAWAY_FROM_JOB, block.data(), NULL, si, pi)) return true;
+    return CreateProcessA(exe, &cl[0], NULL, NULL, TRUE, base, block.data(), NULL, si, pi) != 0;
 }
 void tp_relaunch(const char* level, const char* spot)
 {
-    char exe[MAX_PATH]; GetModuleFileNameA(NULL, exe, MAX_PATH);
+    char exe[MAX_PATH * 4]; GetModuleFileNameA(NULL, exe, sizeof exe);   /* UTF-8: up to 3 bytes a letter */
     std::string argv = "-no_legal;-no_frontend;";
-    const char* fmv = getenv("PS3_NO_FMV"); if (fmv && fmv[0] == '1') argv += "-no_movies;";
+    /* PS3_NO_FMV goes along in the environment and hides the films by itself (sys_fs.c); -no_movies would outlive the option */
     argv += "-level;"; argv += level;
-    _putenv_s("PS3_ARGV", argv.c_str());
+    tod_env_list env = { { "PS3_ARGV", argv } };
     std::string lua = spot && *spot ? std::string("hero_warp(Ratchet1,") + spot + ")@45" : std::string();
-    _putenv_s("TOD_LUA_EXEC", lua.c_str());
-    _putenv_s("TOD_START_DELAY_MS", "1500");
+    env.push_back({ "TOD_LUA_EXEC", lua });
+    env.push_back({ "TOD_START_DELAY_MS", "1500" });
     { /* vram124: a relaunch starts with the default inventory: hand over every weapon and full ammo (the in-process travel keeps the real one) */
-      const char* tc = getenv("TOD_CHEAT"); std::string cs = tc && *tc ? tc : ""; if (cs.find("weapons") == std::string::npos) { if (!cs.empty()) cs += ","; cs += "weapons,giveammo"; }
-      _putenv_s("TOD_CHEAT", cs.c_str()); }
-    _putenv_s("TOD_OVERLAY_SCRIPT", ""); _putenv_s("TOD_OVERLAY_AUTO", "");   /* the new process must not replay this process's script (it would relaunch forever) */
+      const char* tc = getenv("TOD_CHEAT"); std::string cs = tc ? tc : "";
+      /* TOD_CHEAT_BEFORE_TP = "=" + the user's own environment value: quit_to_title puts it back, so these cheats end there */
+      if (!getenv("TOD_CHEAT_BEFORE_TP")) env.push_back({ "TOD_CHEAT_BEFORE_TP", "=" + (tod_env_tracked("TOD_CHEAT") ? std::string() : cs) });
+      if (cs.find("weapons") == std::string::npos) { if (!cs.empty()) cs += ","; cs += "weapons,giveammo"; }
+      env.push_back({ "TOD_CHEAT", cs }); }
+    env.push_back({ "TOD_OVERLAY_SCRIPT", "" }); env.push_back({ "TOD_OVERLAY_AUTO", "" });   /* the new process must not replay this process's script (it would relaunch forever) */
     STARTUPINFOA si = {}; si.cb = sizeof si; si.dwFlags = STARTF_USESTDHANDLES;
     si.hStdInput = GetStdHandle(STD_INPUT_HANDLE); si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE); si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
     PROCESS_INFORMATION pi = {};
     std::string cl = GetCommandLineA();
-    if (!CreateProcessA(exe, &cl[0], NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi)) { s_tp_msg = "Could not start the new process."; tod_tp_log("[teleport] CreateProcess failed %lu\n", GetLastError()); return; }
+    /* nobat: a double-click start has no console (log\tod.log): the restart must not open one; and it leaves the
+     * launcher's job, which ends the job's processes when the first game process ends (also tod.exe -> tod_v2.exe) */
+    if (!tod_relaunch_create(exe, cl, env, &si, &pi)) { s_tp_msg = "Could not start the new process."; tod_tp_log("[teleport] CreateProcess failed %lu\n", GetLastError()); return; }
     tod_tp_log("[teleport] relaunched pid %lu: PS3_ARGV=%s warp=%s\n", pi.dwProcessId, argv.c_str(), spot ? spot : "-");
-    { char pf[MAX_PATH]; snprintf(pf, sizeof pf, "%s", exe); if (char* sl = strrchr(pf, 92)) strcpy(sl + 1, "teleport_pid.txt"); else strcpy(pf, "teleport_pid.txt");
+    { char pf[MAX_PATH * 4 + 24]; snprintf(pf, sizeof pf, "%s", exe); if (char* sl = strrchr(pf, 92)) strcpy(sl + 1, "teleport_pid.txt"); else strcpy(pf, "teleport_pid.txt");
       if (FILE* f = fopen(pf, "w")) { fprintf(f, "%lu\n", pi.dwProcessId); fclose(f); } }
     fflush(stderr);
     TerminateProcess(GetCurrentProcess(), 0);
+}
+int tp_level_index(const char* name)
+{
+    for (int i = 0; i < (int)(sizeof kTpLevels / sizeof kTpLevels[0]); i++) if (!_stricmp(kTpLevels[i].name, name)) return i;
+    return -1;
+}
+void tp_warp(const char* point)
+{
+    char ch[160]; snprintf(ch, sizeof ch, "hero_warp(Ratchet1,%s)", point);
+    tod_lua_enqueue(ch);
+    tod_tp_log("[teleport] warp %s\n", point);
+}
+bool tp_film_video(int f) { const size_t n = strlen(kTpFilms[f].name); return n > 4 && !strcmp(kTpFilms[f].name + n - 4, "_fmv"); }
+/* Another choice takes its place. Closing the window does not: the movie of another planet starts on arrival. */
+void tp_film_cancel() { if (s_tp_film.step == 1 || s_tp_film.step == 2) { s_tp_film.step = 0; tod_lua_drop_movies(); } }
+bool tp_film_space(int f) { const int l = tp_level_index(kTpFilms[f].level); return l >= 0 && !kTpLevels[l].warps[0]; }      /* a space battle: no hero, it never says it is up and runs no Lua of ours */
+/* The level's own script plays these on arrival when the save has not seen them (space battles: every one of theirs). */
+bool tp_film_on_arrival(int f) { return tp_film_space(f) || !strcmp(kTpFilms[f].name, "l04_s01a_fint_rt") || !strcmp(kTpFilms[f].name, "l03_s01_rcff_rt"); }
+void tp_film_queue()
+{
+    char ch[96]; snprintf(ch, sizeof ch, "%s(\"%s\")", tp_film_video(s_tp_film.f) ? "queue_movie" : "queue_cinematic", kTpFilms[s_tp_film.f].name);
+    tod_lua_enqueue(ch);
+    tod_tp_log("[teleport] movie %s\n", kTpFilms[s_tp_film.f].name);
+    s_tp_film.step = 2; s_tp_film.at = now_s() + 60.0;
+}
+void tp_film_go(int f)
+{
+    const char* nf = getenv("PS3_NO_FMV");
+    if (tp_film_video(f) && nf && nf[0] == '1') { s_tp_msg = "Videos are off (PS3_NO_FMV=1)."; return; }
+    s_tp_tour = -1; s_tp_shot.at = 0;
+    tp_film_cancel();
+    tod_lua_drop_warps();
+    s_tp_film = TpFilmRun(); s_tp_film.f = f;
+    s_tp_msg = "The movie starts in a moment. Hold START to skip it.";
+    const bool in = !_stricmp(s_tp_cur, kTpFilms[f].level);
+    if (in && tp_film_space(f)) { s_tp_film.step = 1; s_tp_film.at = now_s() + 60.0; s_tp_film.t_in = now_s() - 25.0; return; }
+    if (in || tp_film_video(f)) { tp_film_queue(); return; }
+    tp_go(kTpFilms[f].level, NULL);
+    s_tp_msg = std::string("Going to ") + tp_level_title(kTpFilms[f].level) + ": the movie starts there.";
+    s_tp_film.step = 1; s_tp_film.at = now_s() + 60.0;
+}
+/* Every present, nothing to do when no movie was asked for. */
+void tp_film_tick(double now)
+{
+    TpFilmRun& r = s_tp_film;
+    if (!r.step) return;
+    if (r.step == 1) {
+        char lev[64] = { 0 };
+        const int st = tod_level_go_state();
+        if (g_rsx_level_hook) g_rsx_level_hook(lev, sizeof lev);
+        const bool space = tp_film_space(r.f), away = _stricmp(lev, kTpFilms[r.f].level) != 0;
+        if (!away && tod_cutscene_on() && tp_film_on_arrival(r.f)) { r.step = 0; tp_set_open(false); tod_tp_log("[teleport] movie %s plays on arrival\n", kTpFilms[r.f].name); return; }
+        if (!away && !r.closed) { r.closed = true; tp_set_open(false); }   /* once, as the planet loads: the arrival video or cutscene is not covered; the movie follows */
+        if (st == 3 && away) { r.step = 0; s_tp_msg = "The level did not change: no movie."; return; }
+        if (away) { if (now > r.at + 60.0) r.step = 0; else if (space) r.t_in = 0; }
+        else if (space) {
+            if (!r.t_in) r.t_in = now;
+            if (now > r.t_in + 25.0) { tod_cheat_enqueue((std::string("cine=") + kTpFilms[r.f].name).c_str()); r.step = 3; r.at = now + 8.0; r.t_in = 0; tp_set_open(false); }
+        } else if (st == 4) tp_film_queue();
+        else if (now > r.at + 120.0) r.step = 0;
+        return;
+    }
+    if (r.step == 2) {
+        if (tod_lua_waiting()) {
+            if (now > r.at) { tp_film_cancel(); s_tp_msg = "The movie cannot start here: there is no hero right now."; }
+            return;
+        }
+        r.step = 3; r.at = now + 8.0; r.t_in = 0;
+        tp_set_open(false);         /* out of the way of the movie, and START can skip it */
+        return;
+    }
+    const std::string pt = std::string("film_") + kTpFilms[r.f].name;
+    if (now < r.at || tp_pic_busy()) return;
+    const bool no = tp_pic_refused();
+    if ((r.tries && !no && r.asked) || r.tries > 4) { r.step = 0; return; }
+    if (!r.t_in) r.t_in = now;
+    if (!tp_film_video(r.f) && !tod_cutscene_on()) {   /* not begun yet, or over */
+        if (now > r.t_in + 60.0) r.step = 0; else r.at = now + 1.0;
+        return;
+    }
+    r.asked = tp_pic_grab(kTpFilms[r.f].level, pt);      /* a dark moment is not kept: again a little later. Seen again, the picture is made anew */
+    r.tries++; r.at = now + 3.0;
+}
+/* Every present: the tour of the level's points and the picture of a point just reached. Costs nothing when neither is wanted. */
+void tp_tick(double now)
+{
+    static double waiting = 0;   /* since when the warp has been waiting for a hero */
+    tp_film_tick(now);
+    if (s_tp_tour_stop.exchange(false) && s_tp_tour >= 0) { s_tp_tour = -1; s_tp_shot.at = 0; tod_lua_drop_warps(); }
+    if (s_tp_tour < 0 && !s_tp_shot.at) return;
+    char lev[64] = { 0 };
+    if (g_rsx_level_hook) g_rsx_level_hook(lev, sizeof lev);
+    if (s_tp_shot.at) {
+        if (s_tp_shot.travel) {   /* another level: the clock starts when it is up (4 done; a space battle has no hero and never gets there) */
+            const int st = tod_level_go_state();
+            if (st == 3) { s_tp_shot.at = 0; return; }
+            if (_stricmp(lev, s_tp_shot.level.c_str())) { s_tp_shot.at = now + 20.0; return; }
+            if (st == 4) { s_tp_shot.travel = false; s_tp_shot.at = now + kTpSettle; }
+            else {   /* only a space battle, which has no points and never says it is up, goes by the clock */
+                const int i = tp_level_index(s_tp_shot.level.c_str());
+                if ((i >= 0 && kTpLevels[i].warps[0]) || now < s_tp_shot.at) return;
+            }
+        }
+        if (_stricmp(lev, s_tp_shot.level.c_str())) { s_tp_shot.at = 0; s_tp_tour = -1; waiting = 0; tod_lua_drop_warps(); return; }   /* left in the meantime */
+        if (!s_tp_shot.travel && tod_lua_waiting()) {   /* the warp has not run yet: a film, or a level still starting */
+            if (!waiting) waiting = now;
+            s_tp_shot.at = now + kTpSettle;
+            if (now - waiting > 60.0) { s_tp_shot.at = 0; s_tp_tour = -1; waiting = 0; tod_lua_drop_warps(); s_tp_msg = "No pictures: there is no hero to move right now."; }
+            return;
+        }
+        waiting = 0;
+        if (now < s_tp_shot.at || !tp_pic_grab(s_tp_shot.level, s_tp_shot.point)) return;
+        s_tp_shot.at = 0;
+        if (s_tp_tour >= 0) s_tp_tour++;
+        return;
+    }
+    if (tp_pic_busy()) return;
+    static int tries = 0;
+    if (tp_pic_refused() && s_tp_tour > 0 && tries++ < 4) { s_tp_tour--; s_tp_shot.at = now + kTpSettle; return; }   /* same place, a little later: the film or the fade is over */
+    tries = 0;
+    const int i = tp_level_index(lev);
+    if (i < 0 || i != s_tp_tour_lev) { s_tp_tour = -1; return; }
+    if (!kTpLevels[i].warps[s_tp_tour]) {
+        s_tp_msg = "Pictures done"; tod_tp_log("[teleport] pictures done (%d)\n", s_tp_tour); s_tp_tour = -1;
+        return;
+    }
+    tp_warp(kTpLevels[i].warps[s_tp_tour]);
+    s_tp_shot = { kTpLevels[i].name, kTpLevels[i].warps[s_tp_tour], now + kTpSettle, false };
+}
+void tp_shot_after(const char* level, const char* point, bool travel)
+{
+    s_tp_tour = -1;
+    tp_film_cancel();
+    if (tp_pic_exists(level, point)) { s_tp_shot.at = 0; return; }
+    s_tp_shot = { level, point, now_s() + (travel ? 60.0 : kTpSettle), travel };
+}
+/* A picture (or a plain box) with its name under it; true when clicked. */
+bool tp_tile(int id, const char* level, const char* point, const char* title, const char* tip, ImVec2 sz, float k, bool here)
+{
+    ImGui::PushID(id);
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    const float th = ImGui::GetTextLineHeight() * 2.0f + 8.0f * k;
+    const bool hit = ImGui::InvisibleButton("t", ImVec2(sz.x, sz.y + th));
+    const bool hov = ImGui::IsItemHovered();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 q(p.x + sz.x, p.y + sz.y);
+    ImTextureRef tex;
+    dl->PushClipRect(p, ImVec2(q.x, q.y + th), true);
+    if (ImGui::IsItemVisible() && tp_pic_get(level, point, &tex)) dl->AddImage(tex, p, q);
+    else {
+        dl->AddRectFilled(p, q, IM_COL32(30, 40, 58, 255));
+        const char* no = "no picture yet"; const ImVec2 ts = ImGui::CalcTextSize(no);
+        dl->AddText(ImVec2((p.x + q.x - ts.x) * 0.5f, (p.y + q.y - ts.y) * 0.5f), IM_COL32(120, 135, 160, 255), no);
+    }
+    if (hov || here) dl->AddRect(p, q, hov ? IM_COL32(255, 196, 64, 255) : IM_COL32(90, 200, 120, 255), 0.0f, 0, 3.0f * k);
+    dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(p.x + 2.0f * k, q.y + 3.0f * k), hov ? IM_COL32(255, 220, 130, 255) : IM_COL32(225, 230, 240, 255), title, NULL, sz.x - 4.0f * k);
+    dl->PopClipRect();
+    if (hov && tip && *tip) ImGui::SetTooltip("%s", tip);
+    ImGui::PopID();
+    return hit;
 }
 void build_teleport(float W, float H, float k)
 {
     static ULONGLONG last = 0;
     const ULONGLONG nowt = GetTickCount64();
     if (!s_tp_cur[0] || nowt - last > 1000) { last = nowt; s_tp_cur[0] = 0; if (g_rsx_level_hook) g_rsx_level_hook(s_tp_cur, sizeof s_tp_cur); }
-    int cur = -1;
     const int nl = (int)(sizeof kTpLevels / sizeof kTpLevels[0]);
-    for (int i = 0; i < nl; i++) if (!_stricmp(kTpLevels[i].name, s_tp_cur)) cur = i;
+    const int cur = tp_level_index(s_tp_cur);
     if (s_tp_sel < 0) s_tp_sel = cur >= 0 ? cur : 0;
     ImGui::SetNextWindowPos(ImVec2(W * 0.5f, H * 0.5f), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(760.0f * k, 640.0f * k), ImGuiCond_Appearing);
+    ImGui::SetNextWindowSize(ImVec2(std::min(W * 0.92f, 1500.0f * k), H * 0.88f), ImGuiCond_Appearing);
     bool open = true;
-    if (ImGui::Begin("Teleport  -  EXPERIMENTAL / debug##tp", &open, ImGuiWindowFlags_NoCollapse)) {
-        ImGui::Text("Current level: %s", s_tp_cur[0] ? s_tp_cur : "(unknown)");
-        ImGui::TextDisabled("Click a warp point. Another level restarts the game on it. F5 / Esc closes.");
+    if (ImGui::Begin("Teleport##tp", &open, ImGuiWindowFlags_NoCollapse)) {
+        ImGui::Text("You are in: %s", cur >= 0 ? tp_level_title(kTpLevels[cur].name) : s_tp_cur[0] ? s_tp_cur : "(unknown)");
+        ImGui::SameLine();
+        ImGui::TextDisabled("   Pick a planet, then click where to go.   F5 / Esc closes.");
+        if (!s_tp_msg.empty()) ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "%s", s_tp_msg.c_str());
+        if (tod_level_go_state() == 3) ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), "The level did not change: use the restart button.");
+        if (ImGui::RadioButton("Places", !s_tp_films)) s_tp_films = false;
+        ImGui::SameLine();
+        if (ImGui::RadioButton("Movies", s_tp_films)) s_tp_films = true;
         ImGui::Separator();
-        ImGui::BeginChild("tplv", ImVec2(250.0f * k, 0), true);
+        ImGui::BeginChild("tplv", ImVec2(310.0f * k, 0), true);
         for (int i = 0; i < nl; i++) {
-            char lab[96]; snprintf(lab, sizeof lab, "%s%s", kTpLevels[i].name, i == cur ? "  (here)" : "");
-            if (ImGui::Selectable(lab, i == s_tp_sel)) s_tp_sel = i;
+            char lab[96]; snprintf(lab, sizeof lab, "%s%s", tp_level_title(kTpLevels[i].name), i == cur ? "  (here)" : "");
+            if (ImGui::Selectable(lab, i == s_tp_sel) && i != s_tp_sel) { s_tp_sel = i; tp_pic_forget_all(); }   /* one level in memory at a time */
         }
         ImGui::EndChild();
         ImGui::SameLine();
         ImGui::BeginChild("tpsp", ImVec2(0, 0), true);
         const TpLevel& L = kTpLevels[s_tp_sel];
-        ImGui::Text("%s", L.name);
-        if (s_tp_sel == cur) ImGui::TextDisabled("warp inside this level");
-        else ImGui::TextDisabled("restarts the game on this level");
-        ImGui::Separator();
-        if (ImGui::Button(s_tp_sel == cur ? "Restart this level" : "Go to level start")) tp_go(L.name, NULL);
+        const bool here = s_tp_sel == cur;
+        if (s_tp_films) {
+            ImGui::TextWrapped("Click a movie to see it. One made with the game's engine first takes Ratchet to its planet; a video plays where he is.");
+            ImGui::Separator();
+            const float gap = ImGui::GetStyle().ItemSpacing.x, av = ImGui::GetContentRegionAvail().x;
+            const int cols = std::max(1, (int)((av + gap) / (270.0f * k + gap)));
+            const float tw = floorf((av - gap * (cols - 1)) / cols);
+            const ImVec2 sz(tw, floorf(tw * 9.0f / 16.0f));
+            int n = 0;
+            for (int f = 0; f < (int)(sizeof kTpFilms / sizeof kTpFilms[0]); f++) {
+                if (_stricmp(kTpFilms[f].level, L.name)) continue;
+                if (n % cols) ImGui::SameLine();
+                char t[96]; snprintf(t, sizeof t, "Movie %d%s", ++n, tp_film_video(f) ? " (video)" : "");
+                if (tp_tile(2000 + f, L.name, (std::string("film_") + kTpFilms[f].name).c_str(), t, kTpFilms[f].name, sz, k, false)) tp_film_go(f);
+            }
+            if (!n) ImGui::TextDisabled("No movies on this planet.");
+            ImGui::EndChild();
+            ImGui::End();
+            if (!open) tp_set_open(false);
+            return;
+        }
+        if (ImGui::Button(here ? "Restart this level" : "Go to the start of the level")) { tp_go(L.name, NULL); tp_shot_after(L.name, "_start", true); }
         ImGui::SameLine();
-        if (ImGui::Button("Restart the game on it (all weapons given)")) tp_relaunch(L.name, NULL);
-        if (tod_level_go_state() == 3) ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), "The level did not change: use the restart button.");
+        if (ImGui::Button("Restart the game here (all weapons)")) tp_relaunch(L.name, NULL);
+        if (here && L.warps[0]) {
+            ImGui::SameLine();
+            if (s_tp_tour >= 0) {
+                if (ImGui::Button("Stop")) { s_tp_tour = -1; s_tp_shot.at = 0; s_tp_msg.clear(); }
+                else {
+                    int n = 0; while (L.warps[n]) n++;
+                    char m[96]; snprintf(m, sizeof m, "Taking pictures: %d of %d, about %d s left", std::min(s_tp_tour + 1, n), n, (n - s_tp_tour) * 5);
+                    s_tp_msg = m;
+                }
+            } else if (ImGui::Button("Take the pictures of this level")) { tp_film_cancel(); s_tp_shot.at = 0; s_tp_tour = 0; s_tp_tour_lev = cur; }
+            if (ImGui::IsItemHovered() && s_tp_tour < 0) ImGui::SetTooltip("Visits every point and takes a picture of it. Turn God mode on first.");
+        }
+        ImGui::Separator();
+        const float gap = ImGui::GetStyle().ItemSpacing.x, av = ImGui::GetContentRegionAvail().x;
+        const int cols = std::max(1, (int)((av + gap) / (270.0f * k + gap)));
+        const float tw = floorf((av - gap * (cols - 1)) / cols);
+        const ImVec2 sz(tw, floorf(tw * 9.0f / 16.0f));
+        if (tp_tile(1000, L.name, "_start", "Start of the level", "", sz, k, false)) { tp_go(L.name, NULL); tp_shot_after(L.name, "_start", true); }
         for (int j = 0; j < 40 && L.warps[j]; j++) {
-            if (ImGui::Selectable(L.warps[j])) {
-                if (s_tp_sel == cur) {
-                    char ch[160]; snprintf(ch, sizeof ch, "hero_warp(Ratchet1,%s)", L.warps[j]);
-                    tod_lua_enqueue(ch);
-                    s_tp_msg = std::string("Warp: ") + L.warps[j];
-                    tod_tp_log("[teleport] warp %s\n", L.warps[j]);
-                } else tp_go(L.name, L.warps[j]);
+            if ((j + 1) % cols) ImGui::SameLine();
+            const std::string t = tp_point_title(L.warps[j]);
+            if (tp_tile(j, L.name, L.warps[j], t.c_str(), L.warps[j], sz, k, false)) {
+                if (here) { tp_warp(L.warps[j]); s_tp_msg = "Going to: " + t; }
+                else tp_go(L.name, L.warps[j]);
+                tp_shot_after(L.name, L.warps[j], !here);
             }
         }
-        if (!L.warps[0]) ImGui::TextDisabled("(no warp points known: ship level)");
         ImGui::EndChild();
-        if (!s_tp_msg.empty()) ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "%s", s_tp_msg.c_str());
     }
     ImGui::End();
     if (!open) tp_set_open(false);
 }
 
-static volatile HWND s_game_hwnd;   /* menu117: the window that really delivers messages to overlay_message */
+/* ---- EFFECT VIEWER (F11, with TOD_FREECAM=1): the frozen scene, a camera around it (tod_freecam.cpp) and one slider for each
+ * number of the new effects that are on (rsx_tune.h). What a slider changes is on screen at the next frame. ------------------- */
+std::string s_view_msg;
+void view_set_open(bool on)
+{
+    if ((tod_viewer_open() != 0) == on || (on && !tod_viewer_allowed())) return;
+    if (!on) rsx_tune_set_bypass(0);
+    push({ 2, 0, 0.0f }); push({ 2, 1, 0.0f });   /* a button let go while it was closed was never seen */
+    tod_viewer_set(on ? 1 : 0);
+    cursor_refresh();
+}
+/* Added at the end: a session tunes one effect per level, so a later save must not lose the earlier ones. */
+void view_save()
+{
+    char lev[64] = { 0 };
+    if (g_rsx_level_hook) g_rsx_level_hook(lev, sizeof lev);
+    CreateDirectoryA("log", NULL);
+    FILE* f = fopen("log\\viewer_tune.txt", "a");
+    if (!f) { s_view_msg = "Cannot write log\\viewer_tune.txt"; return; }
+    SYSTEMTIME st; GetLocalTime(&st);
+    fprintf(f, "# %04d-%02d-%02d %02d:%02d %s (key value, starting value)\n", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, lev);
+    int n = 0;
+    for (int i = 0; const rsx_tune_item* t = rsx_tune_at(i); i++)
+        if (t->seen && t->v != t->def) { fprintf(f, "%s %.4f %.4f\n", t->key, (double)t->v, (double)t->def); n++; }
+    fclose(f);
+    char m[96]; snprintf(m, sizeof m, "%d changed values saved in log\\viewer_tune.txt", n);
+    s_view_msg = m;
+    fprintf(stderr, "[viewer] %s\n", m);
+}
+void build_viewer(float W, float H, float k)
+{
+    ImGuiIO& io = ImGui::GetIO();
+    if (!io.WantCaptureMouse) {
+        const float dx = io.MouseDelta.x / H, dy = io.MouseDelta.y / H;
+        if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) tod_viewer_orbit(dx * 5.0f, -dy * 5.0f);
+        else if (ImGui::IsMouseDown(ImGuiMouseButton_Right)) tod_viewer_pan(dx, -dy);
+        if (io.MouseWheel != 0.0f) tod_viewer_zoom(io.MouseWheel);
+    }
+    ImGui::SetNextWindowPos(ImVec2(W - 20.0f * k, 20.0f * k), ImGuiCond_Appearing, ImVec2(1.0f, 0.0f));
+    ImGui::SetNextWindowSize(ImVec2(470.0f * k, H - 40.0f * k), ImGuiCond_Appearing);
+    bool open = true;
+    if (ImGui::Begin("Effect viewer##view", &open, ImGuiWindowFlags_NoCollapse)) {
+        if (ImGui::IsWindowAppearing()) s_view_msg.clear();
+        ImGui::TextWrapped("Drag to turn, right button to slide, wheel to zoom. F11 / Esc closes.");
+        bool frozen = tod_viewer_frozen() != 0, bypass = rsx_tune_bypass() != 0;
+        if (ImGui::Checkbox("Frozen world", &frozen)) tod_viewer_freeze(frozen);
+        ImGui::SameLine();
+        if (ImGui::Checkbox("Original look", &bypass)) rsx_tune_set_bypass(bypass);
+        if (ImGui::Button("Center on Ratchet")) tod_viewer_center();
+        ImGui::SameLine();
+        if (ImGui::Button("Reset values")) for (int i = 0; rsx_tune_item* t = rsx_tune_at(i); i++) if (t->seen) t->v = t->def;
+        ImGui::SameLine();
+        if (ImGui::Button("Save")) view_save();
+        if (!s_view_msg.empty()) ImGui::TextWrapped("%s", s_view_msg.c_str());
+        ImGui::Separator();
+        ImGui::BeginChild("vwsl", ImVec2(0, 0), false);
+        ImGui::PushItemWidth(170.0f * k);
+        const char* group = NULL;            /* the group being listed; its items are next to each other in the table */
+        bool shown = false, any = false;
+        for (int i = 0; rsx_tune_item* t = rsx_tune_at(i); i++) {
+            if (!t->seen) continue;
+            any = true;
+            if (!group || strcmp(group, t->group)) { group = t->group; shown = ImGui::CollapsingHeader(group, ImGuiTreeNodeFlags_DefaultOpen); }
+            if (!shown) continue;
+            ImGui::PushID(i);
+            ImGui::SliderFloat(t->name, &t->v, t->lo, t->hi, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+            ImGui::PopID();
+        }
+        if (!any) ImGui::TextWrapped("Nothing to adjust in this scene. Sliders appear with fur, metal, water, ice, smoke or fire on in the options.");
+        ImGui::PopItemWidth();
+        ImGui::EndChild();
+    }
+    ImGui::End();
+    if (!open) view_set_open(false);
+}
+/* TOD_OVERLAY_SCRIPT: view=open | close | center | save | orbit:<turn>:<tilt> | pan:<x>:<y> | zoom:<steps> | freeze:0/1 | bypass:0/1 | set:<key>=<value> */
+void view_script(const std::string& a)
+{
+    float x = 0, y = 0; char key[32];
+    if (a == "open") view_set_open(true);
+    else if (a == "close") view_set_open(false);
+    else if (a == "center") tod_viewer_center();
+    else if (a == "save") view_save();
+    else if (sscanf(a.c_str(), "orbit:%f:%f", &x, &y) == 2) tod_viewer_orbit(x, y);
+    else if (sscanf(a.c_str(), "pan:%f:%f", &x, &y) == 2) tod_viewer_pan(x, y);
+    else if (sscanf(a.c_str(), "zoom:%f", &x) == 1) tod_viewer_zoom(x);
+    else if (sscanf(a.c_str(), "freeze:%f", &x) == 1) tod_viewer_freeze(x != 0);
+    else if (sscanf(a.c_str(), "bypass:%f", &x) == 1) rsx_tune_set_bypass(x != 0);
+    else if (a.compare(0, 4, "opt:") == 0 && a.find('=') != std::string::npos) {   /* opt:RSX_FUR=1: like the menus, without tod.ini */
+        const size_t q = a.find('=');
+        apply_live(a.substr(4, q - 4).c_str(), a.c_str() + q + 1);
+    }
+    else if (sscanf(a.c_str(), "set:%31[^=]=%f", key, &x) == 2) {
+        for (int i = 0; rsx_tune_item* t = rsx_tune_at(i); i++)
+            if (!strcmp(t->key, key)) { t->v = std::max(t->lo, std::min(t->hi, x)); fprintf(stderr, "[viewer] %s = %.3f (seen %d)\n", key, (double)t->v, t->seen); }
+    } else fprintf(stderr, "[viewer] script: '%s' not known\n", a.c_str());
+}
+
 int overlay_message(void* hw, unsigned msg, uintptr_t wp, intptr_t lp, intptr_t* result)
 {
     if (hw && !s_game_hwnd) s_game_hwnd = (HWND)hw;
     if (msg == (WM_APP + 0x108)) { fprintf(stderr, "[menu] message received on the window thread: %s" "\n", (const char*)wp ? (const char*)wp : "?"); tod_menu_apply_key_win((const char*)wp, (const char*)lp); *result = 0; return 1; }
     if (!s_cs_init) return 0;
     const bool open = s_open.load() || s_pick_on.load();
-    const bool tp = s_tp_open.load();
+    const bool vw = tod_viewer_open() != 0;
+    const bool tp = s_tp_open.load() || vw;
     switch (msg) {
     case WM_KEYDOWN:
     case WM_SYSKEYDOWN:
         if (wp == VK_F7 && !(lp & (1 << 30))) { tod_logv2_mark(); }   /* logv2: the user marks "here" (not consumed: the game never used F7) */
-        if (wp == VK_F5 && tp_enabled() && !open) { if (!(lp & (1 << 30))) tp_set_open(!tp); *result = 0; return 1; }   /* usr123: teleport menu */
-        if (tp && !open) { if (!(lp & (1 << 30)) && wp == VK_ESCAPE) tp_set_open(false); if (wp == VK_F4 && (lp & (1 << 29))) return 0; *result = 0; return 1; }
+        if (wp == VK_F11 && !tod_viewer_allowed() && !open && !(lp & (1 << 30))) {
+            const char* fc = getenv("TOD_FREECAM");
+            if (fc && fc[0] == '1') s_view_later.store(GetTickCount64() + 6000u);
+        }
+        if (wp == VK_F11 && tod_viewer_allowed() && !open && !s_tp_open.load()) { if (!(lp & (1 << 30))) view_set_open(!vw); *result = 0; return 1; }
+        if (wp == VK_F5 && tp_enabled() && !open && !vw) { if (!(lp & (1 << 30))) tp_set_open(!tp); *result = 0; return 1; }   /* usr123: teleport menu */
+        if (wp == VK_F1 && tp && !open) { if (!(lp & (1 << 30))) { if (vw) view_set_open(false); if (s_tp_open.load()) tp_set_open(false); set_open(true); } *result = 0; return 1; }   /* F1 takes the place of the other two */
+        if (tp && !open) { if (!(lp & (1 << 30)) && wp == VK_ESCAPE) { if (vw) view_set_open(false); else tp_set_open(false); } if (wp == VK_F4 && (lp & (1 << 29))) return 0; *result = 0; return 1; }
         if (wp == VK_F1 && s_pick_on.load()) { *result = 0; return 1; }   /* the slot picker owns the input */
         if (wp == VK_F1) {
             if (!(lp & (1 << 30))) set_open(!open);
@@ -977,6 +1535,13 @@ int overlay_message(void* hw, unsigned msg, uintptr_t wp, intptr_t lp, intptr_t*
         if (!open) return 0;
         if (wp == VK_F4 && (lp & (1 << 29))) return 0;                  /* Alt+F4 still closes the game, the page open or not */
         if (controls_capturing()) { controls_wm_key(wp, lp); *result = 0; return 1; }   /* Controls tab: the next key is the binding */
+        if (s_name_on.load()) {      /* typing a fight's name: the letters come as WM_CHAR */
+            if (wp == VK_RETURN && !(lp & (1 << 30))) push({ 0, (float)A_ACCEPT, 0 });
+            else if (wp == VK_ESCAPE && !(lp & (1 << 30))) push({ 0, (float)A_BACK, 0 });
+            else if (wp == VK_BACK) push({ 0, (float)A_CLEAR, 0 });
+            *result = 0;
+            return 1;
+        }
         {
             const bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
             switch (wp) {
@@ -998,6 +1563,7 @@ int overlay_message(void* hw, unsigned msg, uintptr_t wp, intptr_t lp, intptr_t*
         return 1;
     case WM_KEYUP: case WM_SYSKEYUP: case WM_CHAR: case WM_SYSCHAR:
         if (!open && !tp) return 0;
+        if (msg == WM_CHAR && s_name_on.load()) push({ 5, (float)wp, 0 });
         *result = 0;
         return 1;
     case WM_MOUSEMOVE:
@@ -1045,7 +1611,7 @@ int overlay_message(void* hw, unsigned msg, uintptr_t wp, intptr_t lp, intptr_t*
 
 /* ---- ImGui over the engine's command list ------------------------------------ */
 
-const int kSrvHeapSize = 64;
+const int kSrvHeapSize = 192;   /* fonts and one picture per teleport point */
 ID3D12DescriptorHeap* s_heap;
 std::vector<int> s_free;
 D3D12_CPU_DESCRIPTOR_HANDLE s_cpu0;
@@ -1312,8 +1878,9 @@ void cheat_activate(Row& r)
 void open_saves_folder()
 {
     const char* e = getenv("PS3_SAVEDATA_ROOT");
-    char full[MAX_PATH];
-    if (!GetFullPathNameA(e && *e ? e : "gamedata\\dev_hdd0\\home\\00000001\\savedata", MAX_PATH, full, NULL)) {
+    char full[MAX_PATH * 4];
+    const DWORD fn = GetFullPathNameA(e && *e ? e : "gamedata\\dev_hdd0\\home\\00000001\\savedata", sizeof full, full, NULL);
+    if (!fn || fn >= sizeof full) {
         say("The saves folder could not be found.");
         return;
     }
@@ -1343,6 +1910,12 @@ void do_act(int act)
     s_scroll_follow = true;     /* a key / pad move: scroll the selected row into view (Controls tab) */
     if (controls_capturing()) {  /* waiting for a key: only "back" (the pad's circle) does anything: it cancels */
         if (act == A_BACK || act == A_CLOSE) controls_cancel();
+        return;
+    }
+    if (s_name_on.load()) {      /* typing a fight's name: the pad and the keyboard keep it or drop it */
+        if (act == A_ACCEPT) name_end(true);
+        else if (act == A_BACK || act == A_CLOSE) name_end(false);
+        else if (act == A_CLEAR && !s_name.empty()) s_name.pop_back();
         return;
     }
     std::vector<int> rows = tab_rows(s_tab);
@@ -1440,7 +2013,8 @@ void build_page(float W, float H, float k)
     ImGui::Spacing();
 
     /* tabs */
-    const float tabw = 118.0f * k;   /* 1.2: six tabs (Credits) plus the hint fit the page */
+    if (s_tab != TAB_FIGHTS) name_end(true);     /* the mouse went to another tab */
+    const float tabw = 97.0f * k;   /* eight tabs plus the hint fit the page */
     for (int t = 0; t < NTABS; t++) {
         if (t) ImGui::SameLine();
         const bool on = t == s_tab;
@@ -1449,31 +2023,41 @@ void build_page(float W, float H, float k)
         if (on) ImGui::PopStyleColor();
     }
     ImGui::SameLine();
-    ImGui::TextDisabled("   L1/R1 or Tab");
+    ImGui::TextDisabled("L1/R1");
     ImGui::Separator();
 
     const float footer_h = 120.0f * k;
-    {   /* the Controls tab is long: it scrolls (wheel, scroll bar, or the selection moving); the others never do */
+    {   /* the Controls and Loadout tabs are long: they scroll (wheel, scroll bar, or the selection moving); the others never do */
         static int last_tab = -1;
         if (last_tab != s_tab) { ImGui::SetNextWindowScroll(ImVec2(0, 0)); last_tab = s_tab; }
     }
     ImGui::BeginChild("##rows", ImVec2(0, ImGui::GetContentRegionAvail().y - footer_h), false,
-                      s_tab == TAB_CONTROLS ? 0 : ImGuiWindowFlags_NoScrollbar);
+                      s_tab == TAB_CONTROLS || s_tab == TAB_LOADOUT ? 0 : ImGuiWindowFlags_NoScrollbar);
     std::vector<int> rows = tab_rows(s_tab);
     const float rw = ImGui::GetContentRegionAvail().x;
     const float rh = ImGui::GetFrameHeight() + 10.0f * k;
     int nav_idx = 0;
     const char* desc = "";
     bool mouse_moved = ImGui::GetIO().MouseDelta.x != 0 || ImGui::GetIO().MouseDelta.y != 0;
-    if (s_tab == TAB_SOON) {
-        ImGui::TextColored(ImVec4(0.7f, 0.8f, 1, 1), "Planned features (not available yet)");
-        ImGui::Spacing();
-    }
-    const bool in_game = s_tab == TAB_CHEATS && tod_hero_handle() != 0;
+    const bool in_game = s_tab == TAB_CHEATS ? tod_hero_handle() != 0 : (s_tab == TAB_LOADOUT || s_tab == TAB_FIGHTS) && tod_loadout_ready();
     if (s_tab == TAB_CHEATS) {
         ImGui::TextColored(ImVec4(1, 0.8f, 0.3f, 1), "Cheats affect your save if you save while they are on.");
         if (!in_game) ImGui::TextColored(ImVec4(0.7f, 0.8f, 1, 1), "Load a level first: the cheats need a running game.");
         else ImGui::TextDisabled("Not saved in tod.ini: all cheats are off at every start.");
+        ImGui::Spacing();
+    }
+    if (s_tab == TAB_LOADOUT) {
+        if (tod_loadout_story_held()) ImGui::TextColored(ImVec4(1, 0.6f, 0.2f, 1), "A boss fight is on: nothing is written to your saves until you load one.");
+        else if (tod_loadout_active()) ImGui::TextColored(ImVec4(1, 0.6f, 0.2f, 1), "Saving is paused: nothing is written to your saves until you restore your own equipment.");
+        else ImGui::TextDisabled("The first change pauses saving, so your saves keep your own equipment.");
+        if (!in_game) ImGui::TextColored(ImVec4(0.7f, 0.8f, 1, 1), "Load a level first: this needs a running game.");
+        ImGui::Spacing();
+    }
+    if (s_tab == TAB_FIGHTS) {
+        if (tod_loadout_story_held()) ImGui::TextColored(ImVec4(1, 0.6f, 0.2f, 1), "Nothing is written to your saves. To go on with your story, load a save.");
+        else ImGui::TextDisabled("Starting a fight leaves your story where you last saved it. Save first.");
+        if (!in_game) ImGui::TextColored(ImVec4(0.7f, 0.8f, 1, 1), "Load a level first: this needs a running game.");
+        else ImGui::TextUnformatted(tod_fight_summary().c_str());
         ImGui::Spacing();
     }
     if (s_tab == TAB_CONTROLS) {
@@ -1488,12 +2072,7 @@ void build_page(float W, float H, float k)
             ImGui::TextColored(ImVec4(0.7f, 0.8f, 1, 1), "%s", r.group);
             ImGui::Spacing();
         }
-        const bool grey = r.cheat && r.cheat != 4 && r.cheat != 5 && !r.ctl && !in_game;      /* a cheat with no level running: shown, inert */
-        if (s_tab == TAB_SOON && ri == 5) {
-            ImGui::Spacing();
-            ImGui::TextColored(ImVec4(0.7f, 0.8f, 1, 1), "Ray tracing (coming soon)");
-            ImGui::Spacing();
-        }
+        const bool grey = r.cheat && r.cheat != 4 && r.cheat != 5 && (!r.ctl || r.ctl == 5 || (r.ctl == 6 && (r.bind == FIGHT_START || r.bind == FIGHT_NEW || r.bind == FIGHT_EQUIP))) && !in_game;      /* a cheat with no level running: shown, inert */
         const int my = r.soon ? -100 : nav_idx++;
         ImGui::PushID(ri);
         ImVec2 p = ImGui::GetCursorScreenPos();
@@ -1505,7 +2084,7 @@ void build_page(float W, float H, float k)
         if (hov && mouse_moved && !r.soon) s_sel = my;
         if (selected) dl->AddRectFilled(p, ImVec2(p.x + rw, p.y + rh), IM_COL32(240, 140, 25, 70), 6.0f * k);
         else if (hov && !r.soon) dl->AddRectFilled(p, ImVec2(p.x + rw, p.y + rh), IM_COL32(255, 255, 255, 18), 6.0f * k);
-        const ImU32 txt = ((r.soon && !r.info) || grey) ? IM_COL32(120, 125, 140, 255) : IM_COL32(235, 238, 245, 255);
+        const ImU32 txt = grey ? IM_COL32(120, 125, 140, 255) : IM_COL32(235, 238, 245, 255);
         const float ty = p.y + (rh - ImGui::GetFontSize()) * 0.5f;
         dl->AddText(ImVec2(p.x + 14.0f * k, ty), txt, r.label);
         if (r.experimental) {
@@ -1529,7 +2108,9 @@ void build_page(float W, float H, float k)
             dl->AddText(ImVec2(cx - vw * 0.5f, ty), vc, vt.c_str());
             const float ay = p.y + rh * 0.5f, ah = 8.0f * k;
             const ImVec2 lc(cx - colw * 0.5f + 10.0f * k, ay), rc(cx + colw * 0.5f - 10.0f * k, ay);
-            if (r.cheat == 2 || r.cheat == 4 || r.cheat == 5 || r.ctl == 1 || r.ctl == 3) {      /* a button (or a key binding): a pill round the word, no arrows */
+            const bool button = r.cheat == 2 || r.cheat == 4 || r.cheat == 5 || r.ctl == 1 || r.ctl == 3 || (r.ctl == 5 && r.bind == LOADOUT_RESTORE) ||
+                                (r.ctl == 6 && r.bind != FIGHT_PICK && r.bind != FIGHT_BOSS);
+            if (button) {      /* a button (or a key binding): a pill round the word, no arrows */
                 const float pad = 14.0f * k;
                 dl->AddRect(ImVec2(cx - vw * 0.5f - pad, p.y + 3.0f * k), ImVec2(cx + vw * 0.5f + pad, p.y + rh - 3.0f * k),
                             grey ? IM_COL32(90, 95, 110, 255) : selected ? IM_COL32(255, 200, 90, 255) : IM_COL32(150, 155, 170, 255),
@@ -1551,12 +2132,8 @@ void build_page(float W, float H, float k)
                 if (mx < cx - colw * 0.25f) change_value(r, -1);
                 else change_value(r, +1);
             }
-            if (ImGui::IsItemClicked(ImGuiMouseButton_Right) && r.cheat != 2 && r.cheat != 4 && r.cheat != 5 && r.ctl != 1 && r.ctl != 3) { s_sel = my; change_value(r, -1); }
+            if (ImGui::IsItemClicked(ImGuiMouseButton_Right) && !button) { s_sel = my; change_value(r, -1); }
             if (ImGui::IsItemClicked(ImGuiMouseButton_Right) && r.ctl == 1) { s_sel = my; controls_clear(r); }   /* unbind */
-        } else if (!r.info) {
-            const char* t = "coming soon";
-            dl->AddText(ImVec2(p.x + rw - 20.0f * k - ImGui::CalcTextSize(t).x - 40.0f * k, ty), IM_COL32(120, 125, 140, 255), t);
-            if (hov) desc = r.desc;
         }
         ImGui::PopID();
     }
@@ -1710,18 +2287,44 @@ bool update_notice_on(double t)
     return t < s_upd_until || (tod_no_level_yet() && tod_hero_handle() == 0);
 }
 
-void update_notice_draw(float H, float k)
+/* The game made a save while saves are held (F1 equipment, boss fight): it says "saved", so this says it is not. */
+extern "C" unsigned cellSaveData_held_count(void);   /* cellSaveData.c */
+bool s_held_fight;                                     /* the notice is the one of a boss that could not be brought */
+bool held_notice_on(double t)
+{
+    static unsigned seen, seen_f;
+    static double until = -1;
+    const unsigned n = cellSaveData_held_count();
+    if (n != seen) { seen = n; until = t + 8.0; s_held_fight = false; }
+    if (const unsigned f = tod_fight_failed(); f != seen_f) { seen_f = f; until = t + 12.0; s_held_fight = true; }
+    return t < until;
+}
+
+void top_notice_draw(float k, const char* l1, const char* l2);
+void held_notice_draw(float k)
+{
+    if (s_held_fight) { top_notice_draw(k, "BOSS NOT AVAILABLE", "He could not be brought to this level: load a save to go on with your story."); return; }
+    top_notice_draw(k, "NOT SAVED", tod_loadout_story_held() ? "A boss fight is on: load a save to go on with your story."
+                                                             : "Restore your own equipment in F1 > Loadout to save again.");
+}
+
+void update_notice_draw(float k)
 {
     char l1[96], l2[160];
     snprintf(l1, sizeof l1, "UPDATE AVAILABLE: version %s (you have %s)", tod_update_latest(), TOD_RELEASE_VERSION);
     snprintf(l2, sizeof l2, "Close the game and run Update.bat in the game folder, or open F1 > System > Updates");
+    top_notice_draw(k, l1, l2);
+}
+
+void top_notice_draw(float k, const char* l1, const char* l2)
+{
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     ImFont* f = ImGui::GetFont();
     const float s1 = ImGui::GetFontSize() * 1.45f, s2 = ImGui::GetFontSize() * 1.05f;
     const ImVec2 z1 = f->CalcTextSizeA(s1, FLT_MAX, 0.0f, l1), z2 = f->CalcTextSizeA(s2, FLT_MAX, 0.0f, l2);
     const float pad = 14.0f * k, gap = 6.0f * k, bw = std::max(z1.x, z2.x) + 2 * pad, bh = z1.y + gap + z2.y + 2 * pad;
     const float W = ImGui::GetIO().DisplaySize.x;
-    (void)H; const ImVec2 a((W - bw) * 0.5f, 8.0f * k), b(a.x + bw, a.y + bh);   /* top centre, close to the edge: the main menu items sit at the bottom, the Options panel title just below */
+    const ImVec2 a((W - bw) * 0.5f, 8.0f * k), b(a.x + bw, a.y + bh);   /* top centre, close to the edge: the main menu items sit at the bottom, the Options panel title just below */
     dl->AddRectFilled(a, b, IM_COL32(10, 16, 28, 235), 8.0f * k);
     dl->AddRect(a, b, IM_COL32(232, 140, 40, 255), 8.0f * k, 0, 2.0f * k);
     dl->AddText(f, s1, ImVec2(a.x + (bw - z1.x) * 0.5f, a.y + pad), IM_COL32(255, 176, 64, 255), l1);
@@ -1811,6 +2414,7 @@ void hint_glyph_refresh(int i, int px)
  * after ~4 s. White = damage dealt, gold = kill, red = damage taken by Ratchet, cyan = XP / level up. Hidden while a menu or the
  * pause is open ([0x10731D00] != 0). */
 extern "C" int tod_combat_log_visible(void);
+extern "C" int tod_zurkon_icon_state(int* sel);   /* src/stubs/tod_zurkon.cpp */
 extern "C" int tod_combat_log_lines(int max_age, int max_n, int* kinds, char (*texts)[96], int* ages);
 static bool combat_log_on(void)
 {
@@ -2249,18 +2853,29 @@ void script_step()
     if (!c.compare(0, 3, "tp=")) {   /* usr123: drive the teleport menu from TOD_OVERLAY_SCRIPT: tp=open | tp=close | tp=warp:<volume> (current level) | tp=go:<level>:<volume or -> */
         const std::string a = c.substr(3);
         if (a == "open") tp_set_open(true);
+        else if (a == "tour") { char lv[64] = { 0 }; if (g_rsx_level_hook) g_rsx_level_hook(lv, sizeof lv); s_tp_shot.at = 0; s_tp_tour = 0; s_tp_tour_lev = tp_level_index(lv); }   /* every picture of the current level */
+        else if (!a.compare(0, 4, "sel=")) { s_tp_sel = atoi(a.c_str() + 4); tp_pic_forget_all(); }
+        else if (a == "shot") { char lv[64] = { 0 }; if (g_rsx_level_hook) g_rsx_level_hook(lv, sizeof lv); tp_pic_grab(lv, "_start"); }
         else if (a == "close") tp_set_open(false);
+        else if (a == "films" || a == "places") s_tp_films = a == "films";   /* tp=films | tp=places: the switch at the top */
+        else if (!a.compare(0, 6, "movie:")) {   /* tp=movie:<name>: what a click on its tile does */
+            int f = -1;
+            for (int i = 0; i < (int)(sizeof kTpFilms / sizeof kTpFilms[0]); i++) if (a.substr(6) == kTpFilms[i].name) f = i;
+            if (f >= 0) { s_tp_cur[0] = 0; if (g_rsx_level_hook) g_rsx_level_hook(s_tp_cur, sizeof s_tp_cur); tp_film_go(f); } else fprintf(stderr, "[overlay] script: no movie '%s'\n", a.c_str() + 6);
+        }
         else if (!a.compare(0, 5, "warp:")) { char ch[160]; snprintf(ch, sizeof ch, "hero_warp(Ratchet1,%s)", a.c_str() + 5); tod_lua_enqueue(ch); tod_tp_log("[teleport] warp %s\n", a.c_str() + 5); }
         else if (!a.compare(0, 4, "goin")) { const size_t k1 = a.find(':'); const size_t k2 = k1 == std::string::npos ? k1 : a.find(':', k1 + 1); const std::string lv = k1 == std::string::npos ? "" : a.substr(k1 + 1, k2 == std::string::npos ? std::string::npos : k2 - k1 - 1); const std::string sp = k2 == std::string::npos ? "" : a.substr(k2 + 1); if (!lv.empty()) tp_go(lv.c_str(), sp == "-" ? "" : sp.c_str()); }   /* vram124: tp=goin:<level>:<volume or -> in-process, keeps the inventory (TOD_TELEPORT_RELAUNCH=1 relaunches) */
         else if (!a.compare(0, 3, "go:")) { const size_t k2 = a.find(':', 3); const std::string lv = a.substr(3, k2 == std::string::npos ? std::string::npos : k2 - 3); const std::string sp = k2 == std::string::npos ? "" : a.substr(k2 + 1); tp_relaunch(lv.c_str(), sp == "-" ? "" : sp.c_str()); }
         return;
     }
+    if (!c.compare(0, 5, "view=")) { view_script(c.substr(5)); return; }
     if (c == "open") { if (!s_pick_on.load()) set_open(true); return; }
     if (!s_open.load()) { fprintf(stderr, "[overlay] script: page not open, '%s' ignored\n", c.c_str()); return; }
     if (c == "close") set_open(false);
     else if (!c.compare(0, 4, "tab=")) { s_tab = std::max(0, std::min(NTABS - 1, atoi(c.c_str() + 4))); s_sel = 0; }
     else if (!c.compare(0, 4, "sel=")) s_sel = atoi(c.c_str() + 4);
     else if (c == "act") do_act(A_ACCEPT);
+    else if (!c.compare(0, 5, "type=")) { for (const char* p = c.c_str() + 5; *p; p++) name_char(*p); }
     else if (c == "left") do_act(A_LEFT);
     else if (c == "right") do_act(A_RIGHT);
     else if (c == "apply") do_act(A_APPLY);
@@ -2273,6 +2888,17 @@ void script_step()
         if (ok && vk) controls_capture_event(controls_code_for_vk(vk));
         else fprintf(stderr, "[overlay] script: unknown key '%s'\n", c.c_str() + 4);
     }
+}
+
+/* One line at the bottom centre; the photo is copied before the overlay is drawn, so the note is never in it. */
+void photo_note_draw(float w, float h, float k, const char* text)
+{
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    const ImVec2 sz = ImGui::CalcTextSize(text);
+    const float fit = std::min(1.0f, (w - 60.0f * k) / std::max(sz.x, 1.0f)), tw = sz.x * fit, th = sz.y * fit;
+    const ImVec2 at((w - tw) * 0.5f, h - th - 34.0f * k);
+    dl->AddRectFilled(ImVec2(at.x - 14 * k, at.y - 8 * k), ImVec2(at.x + tw + 14 * k, at.y + th + 8 * k), IM_COL32(8, 14, 24, 200), 6 * k);
+    dl->AddText(ImGui::GetFont(), ImGui::GetFontSize() * fit, at, IM_COL32(235, 242, 250, 255), text);
 }
 
 void overlay_render(void* devp, void* queuep, void* listp, uint64_t rtv, unsigned w, unsigned h, int frames)
@@ -2290,14 +2916,22 @@ void overlay_render(void* devp, void* queuep, void* listp, uint64_t rtv, unsigne
     }
     const int cm = s_fps_mode;
     if (cm) fps_note(now_s());
-    const bool un = update_notice_on(now_s());
+    tp_tick(now_s());
+    tod_weather_restore();
+    const bool held = held_notice_on(now_s()), later = !held && GetTickCount64() < s_view_later.load();
+    const bool hn = held || later;
+    const bool un = !hn && update_notice_on(now_s());
     const bool vt = version_tag_on();
     const bool pk = s_pick_on.load();
     int mq_n; float mq_x, mq_y;
     const bool mq = tod_fe_quit_state(&mq_n, &mq_x, &mq_y) != 0;   /* alert10: QUIT on the main menu bar */
     const bool ph = tod_pause_hint_state() != 0;                  /* 10/11: hints under the pause lists (#25) */
+    int zsel = 0; const bool zi = tod_zurkon_icon_state(&zsel) != 0;   /* Mr. Zurkon's cell of the ARMI page */
+    const bool zv = tod_zurkon_icon_vendor();                     /* 22/12: and the weapon vendor */
     const bool cl = combat_log_on();                              /* 10/11: TOD_COMBAT_LOG=2 */
-    if (!s_open.load() && !cm && !un && !vt && !pk && !s_tp_open.load() && !mq && !ph && !cl) return;
+    const bool tp_drop = s_tp_forget.load() || tp_pic_dying();     /* closed: a few more frames to free the pictures */
+    char note[256]; const bool pn = tod_photo_note(note, sizeof note) != 0;   /* photo mode: keys, photo saved */
+    if (!pn && !hn && !s_open.load() && !cm && !un && !vt && !pk && !s_tp_open.load() && !tod_viewer_open() && !mq && !ph && !cl && !zi && !zv && !tp_drop) return;
     if (!ensure_ready(devp, queuep, frames, w, h)) return;
     ImGuiIO& io = ImGui::GetIO();
     const float k = std::max(0.75f, std::min(3.0f, (float)h / 1080.0f));
@@ -2325,6 +2959,7 @@ void overlay_render(void* devp, void* queuep, void* listp, uint64_t rtv, unsigne
         case 2: io.AddMouseButtonEvent((int)e.a, e.b != 0.0f); break;
         case 3: io.AddMouseWheelEvent(0, e.a); break;
         case 4: controls_capture_event((int)e.a); break;
+        case 5: name_char((int)e.a); break;
         }
     }
     if (s_pick_on.load()) { pick_pad(now_s()); pick_script(now_s()); }
@@ -2332,19 +2967,28 @@ void overlay_render(void* devp, void* queuep, void* listp, uint64_t rtv, unsigne
     const bool open = s_open.load() && !s_pick_on.load();     /* may have been closed by an action above */
     const bool pkd = s_pick_on.load();
     const bool tpo = s_tp_open.load() && !open && !pkd;
-    if (!open && !cm && !un && !vt && !pkd && !tpo && !mq && !ph && !cl) return;
+    const bool vwo = tod_viewer_open() && !open && !pkd;
+    if (!pn && !hn && !open && !cm && !un && !vt && !pkd && !tpo && !vwo && !mq && !ph && !cl && !zi && !zv && !s_tp_forget.load() && !tp_pic_dying()) return;
 
     ID3D12GraphicsCommandList* list = (ID3D12GraphicsCommandList*)listp;
     ImGui_ImplDX12_NewFrame();
     ImGui::NewFrame();
+    if (s_tp_forget.exchange(false) && !s_tp_open.load()) tp_pic_forget_all();
+    tp_pic_frame();
     if (open) build_page((float)w, (float)h, k);
     if (tpo) build_teleport((float)w, (float)h, k);
+    if (vwo) build_viewer((float)w, (float)h, k);
     if (mq && !open) main_quit_draw((float)w, (float)h);   /* first: the picker's dimming covers it like the game's items (sp1) */
     if (ph && !open && !pkd) pause_hint_draw((float)w, (float)h);
     if (cl && !open && !pkd) combat_log_draw((float)w, (float)h);
+    if (zi && !open && !pkd) tod_zurkon_icon_draw((float)w, (float)h, zsel);
+    if (zv && !open && !pkd) tod_zurkon_icon_vendor_draw((float)w, (float)h);
     if (pkd) { build_picker((float)w, (float)h, k); s_pick_drawn.store(GetTickCount64()); }
     if (cm) fps_draw((float)w, k);
-    if (un && !open && !pkd) update_notice_draw((float)h, k);
+    if (pn && !open && !pkd) photo_note_draw((float)w, (float)h, k, note);
+    if (held && !pkd) held_notice_draw(k);
+    if (later && !pkd) top_notice_draw(k, "EFFECT VIEWER (F11)", "It is ready from the next start: the free camera was turned on in this one.");
+    if (un && !open && !pkd) update_notice_draw(k);
     if (vt && !open && !pkd) version_tag_draw((float)w, (float)h, k);
     ImGui::Render();
     D3D12_CPU_DESCRIPTOR_HANDLE rt; rt.ptr = (SIZE_T)rtv;
@@ -2354,6 +2998,9 @@ void overlay_render(void* devp, void* queuep, void* listp, uint64_t rtv, unsigne
 }
 
 }  // namespace
+
+/* nobat: one key of tod.ini (src/install/first_run.cpp: PS3_LANG after the first-run install) */
+void tod_ini_write_key(const char* key, const char* value) { write_ini({ { key, value } }); }
 
 /* 10/11: QUIT's width at 720p in the bar's font (face 1 at 0.51 of its line height), 0 when the game font is not loaded */
 extern "C" float tod_esci_w720(void)
@@ -2399,25 +3046,28 @@ extern "C" const char* tod_menu_text(int id);
 static std::string s_start_argv;           /* PS3_ARGV at start, for the restart */
 static void quit_to_title()
 {
-    char exe[MAX_PATH]; GetModuleFileNameA(NULL, exe, MAX_PATH);
+    char exe[MAX_PATH * 4]; GetModuleFileNameA(NULL, exe, sizeof exe);   /* UTF-8: up to 3 bytes a letter */
     std::string in = s_start_argv, out, tok;      /* drop -level <name> and -no_frontend: the title screen comes up */
     std::vector<std::string> t; size_t pos = 0;
     while (pos <= in.size()) { size_t c = in.find(';', pos); if (c == std::string::npos) c = in.size(); t.push_back(in.substr(pos, c - pos)); pos = c + 1; }
     for (size_t i = 0; i < t.size(); i++) {
         if (t[i].empty() || t[i] == "-no_frontend") continue;
-        if (t[i] == "-level" || t[i] == "-capfps") { i++; continue; }   /* -capfps <n>: main.cpp adds it again at start */
+        if (t[i] == "-no_movies" && getenv("TOD_CHEAT_BEFORE_TP")) continue;   /* added by tp_relaunch from PS3_NO_FMV */
+        if (t[i] == "-level" || t[i] == "-capfps" || t[i] == "-lockfps") { i++; continue; }   /* -capfps / -lockfps <n>: main.cpp adds it again at start */
         out += (out.empty() ? "" : ";") + t[i];
     }
     if (out.find("-no_legal") == std::string::npos) out = out.empty() ? "-no_legal" : "-no_legal;" + out;
-    _putenv_s("PS3_ARGV", out.c_str());
-    _putenv_s("TOD_LUA_EXEC", ""); _putenv_s("TOD_WARP", ""); _putenv_s("TOD_OVERLAY_SCRIPT", ""); _putenv_s("TOD_OVERLAY_AUTO", ""); _putenv_s("TOD_QUIT_SCRIPT", "");
+    tod_env_list env = { { "PS3_ARGV", out }, { "TOD_LUA_EXEC", "" }, { "TOD_WARP", "" }, { "TOD_OVERLAY_SCRIPT", "" }, { "TOD_OVERLAY_AUTO", "" }, { "TOD_QUIT_SCRIPT", "" } };
+    if (const char* c = getenv("TOD_CHEAT_BEFORE_TP")) { env.push_back({ "TOD_CHEAT", c + 1 }); env.push_back({ "TOD_CHEAT_BEFORE_TP", "" }); }   /* the teleport's cheats end here */
     STARTUPINFOA si = {}; si.cb = sizeof si; si.dwFlags = STARTF_USESTDHANDLES;
     si.hStdInput = GetStdHandle(STD_INPUT_HANDLE); si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE); si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
     PROCESS_INFORMATION pi = {};
     std::string cl = GetCommandLineA();
-    if (!CreateProcessA(exe, &cl[0], NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi)) { fprintf(stderr, "[quit] restart failed (%lu)\n", GetLastError()); return; }
+    /* nobat: a double-click start has no console (log\tod.log): the restart must not open one; and it leaves the
+     * launcher's job, which ends the job's processes when the first game process ends (also tod.exe -> tod_v2.exe) */
+    if (!tod_relaunch_create(exe, cl, env, &si, &pi)) { fprintf(stderr, "[quit] restart failed (%lu)\n", GetLastError()); return; }
     fprintf(stderr, "[quit] back to the main menu: restarted as pid %lu (PS3_ARGV=%s)\n", pi.dwProcessId, out.c_str());
-    { char pf[MAX_PATH]; snprintf(pf, sizeof pf, "%s", exe); if (char* sl = strrchr(pf, 92)) strcpy(sl + 1, "teleport_pid.txt"); else strcpy(pf, "teleport_pid.txt");
+    { char pf[MAX_PATH * 4 + 24]; snprintf(pf, sizeof pf, "%s", exe); if (char* sl = strrchr(pf, 92)) strcpy(sl + 1, "teleport_pid.txt"); else strcpy(pf, "teleport_pid.txt");
       if (FILE* f = fopen(pf, "w")) { fprintf(f, "%lu\n", pi.dwProcessId); fclose(f); } }
     fflush(stderr);
     TerminateProcess(GetCurrentProcess(), 0);
@@ -2464,6 +3114,7 @@ extern "C" void tod_exit_open(void)
     if (tod_alert(tod_menu_text(144), NULL) == 1) { fprintf(stderr, "[quit] exit to Windows\n"); fflush(stderr); HWND w = s_game_hwnd; if (w) PostMessageA(w, WM_CLOSE, 0, 0); else ExitProcess(0); }
 }
 
+extern "C" int tod_teleport_open(void) { return s_tp_open.load() ? 1 : 0; }   /* the F5 menu: not part of tod_overlay_open */
 extern "C" int tod_overlay_open(void) { return (s_open.load() || s_pick_on.load()) ? 1 : 0; }
 /* menu104: the Options page of the game's own menu (src/ui/tod_settings_menu.cpp) sets RSX_AA through this: the
  * same steps as apply_and_save() for a live row (environment, the renderer's globals, the display reload) and
@@ -2471,17 +3122,8 @@ extern "C" int tod_overlay_open(void) { return (s_open.load() || s_pick_on.load(
  * the F1 page re-reads the environment each time it is opened). */
 extern "C" void tod_menu_apply_key_win(const char* key, const char* v)
 {
-    _putenv_s(key, v ? v : "");               /* "" removes it */
-    bool display = false;
-    if (!strcmp(key, "RSX_AA")) {
-        g_rsx_aa_pending = !v ? 0 : !strcmp(v, "fxaa") ? 1 : !strcmp(v, "msaa2") ? 2 : !strcmp(v, "msaa4") ? 4 : !strcmp(v, "msaa8") ? 8 : 0;
-        display = true;
-    }
-    if (!strcmp(key, "RSX_DISPLAY") || !strcmp(key, "RSX_VSYNC") || !strcmp(key, "RSX_SCALE") || !strcmp(key, "RSX_WINDOW")) display = true;
-    if (!strcmp(key, "TOD_FPS_COUNTER")) s_fps_mode = v ? atoi(v) : 0;
-    if (!strcmp(key, "RSX_ANISO")) g_rsx_aniso = v ? atoi(v) : 16;
-    if (!strcmp(key, "TOD_FPS")) tod_fps_apply_live(v);   /* usr123: live (the menu value wins over the start-up environment) */
-    if (display) g_rsx_display_reload = 1;
+    tod_env_track(key);                       /* a restart takes it from tod.ini, as in apply_and_save() */
+    apply_live(key, v);
     write_ini({ { key, v } });
     fprintf(stderr, "[menu] %s = %s applied%s\n", key, v ? v : "(default)", "");
 }
@@ -2538,6 +3180,7 @@ extern "C" void tod_overlay_init(void)
     }
     RsxD3D12Overlay o = {};
     o.message = overlay_message;
+    rsx_host_mouse_hide_idle(1);   /* the game has no use for the pointer; overlay_message shows it over our pages */
     o.render = overlay_render;
     rsx_d3d12_set_overlay(&o);
     { const char* sp = getenv("TOD_SAVE_PICKER"); if (!(sp && sp[0] == '0')) cellSaveData_set_pick_hook(pick_hook); }

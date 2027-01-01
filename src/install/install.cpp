@@ -7,6 +7,14 @@
 #include "install/keys_builtin.h"
 #include "setup_util.h"
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -91,11 +99,11 @@ bool identify(const fs::path& p, Source* s, std::string* err)
 {
     *s = Source();
     std::error_code ec;
-    if (!fs::exists(p, ec)) {
+    if (!fs::exists(todsetup::long_path(p), ec)) {
         *err = "no such file or folder";
         return false;
     }
-    if (fs::is_directory(p, ec)) {
+    if (fs::is_directory(todsetup::long_path(p), ec)) {
         Disc d;
         if (!open_disc(p, &d, err)) return false;
         s->kind = SourceKind::Disc;
@@ -105,12 +113,12 @@ bool identify(const fs::path& p, Source* s, std::string* err)
     }
     uint8_t head[4] = {};
     {
-        std::ifstream f(p, std::ios::binary);
+        std::ifstream f(todsetup::long_path(p), std::ios::binary);
         if (f) f.read((char*)head, 4);
     }
     if (!memcmp(head, "SCE\0", 4)) {
         std::vector<uint8_t> self;
-        if (!read_file(p, 64u << 20, &self)) {
+        if (!read_file(todsetup::long_path(p), 64u << 20, &self)) {
             *err = "could not read the file";
             return false;
         }
@@ -157,6 +165,24 @@ bool install_disc(const fs::path& base, const fs::path& source,
         return false;
     }
 
+#ifdef _WIN32
+    /* the game opens its files with plain paths: over 260 characters only where Windows has long paths turned on.
+     * Said now, not at the first long movie name (issue #20) */
+    typedef unsigned char (__stdcall *long_paths_fn)(void);
+    const HMODULE nt = GetModuleHandleW(L"ntdll.dll");
+    const long_paths_fn long_on = nt ? (long_paths_fn)(void*)GetProcAddress(nt, "RtlAreLongPathsEnabled") : nullptr;
+    if (!long_on || !long_on()) {
+        size_t longest = 0;
+        for (const auto& f : disc.files) longest = std::max(longest, todsetup::from_utf8(f.path).native().size());
+        const fs::path abs = fs::absolute(base.empty() ? fs::path(".") : base, ec).lexically_normal();
+        if (!ec && abs.native().size() + 11 /* \game\disc\ */ + longest >= 260) {
+            *err = "the game folder's path is too long (" + std::to_string(abs.native().size()) +
+                   " characters). Move the folder with tod.exe to a short path such as C:\\TOD and try again.";
+            return false;
+        }
+        ec.clear();
+    }
+#endif
     const fs::path game = base / "game";
     const fs::path stage = game / "setup.partial";
     const fs::path stage_disc = stage / "disc";
@@ -164,6 +190,9 @@ bool install_disc(const fs::path& base, const fs::path& source,
     fs::create_directories(stage_disc, ec);
     if (ec) {
         *err = "could not create " + utf8(stage) + ": " + ec.message();
+        while (!err->empty() && err->back() == '.') err->pop_back();
+        if (ec == std::errc::permission_denied || ec == std::errc::read_only_file_system)
+            *err += ". The game folder must be writable: move it out of Program Files, for example to C:\\TOD.";
         return false;
     }
     auto cleanup = [&]() { std::error_code e; fs::remove_all(todsetup::long_path(stage), e); };
@@ -202,20 +231,35 @@ bool install_disc(const fs::path& base, const fs::path& source,
     const fs::path dest = game / "disc";
     fs::create_directories(dest, ec);
     fs::create_directories(base / "elf", ec);
-    fs::remove_all(todsetup::long_path(dest / "PS3_GAME"), ec);
-    fs::remove(dest / "PS3_DISC.SFB", ec);
-    fs::remove(base / kEbootElfRel, ec);
-    fs::rename(stage_disc / "PS3_GAME", dest / "PS3_GAME", ec);
+    /* an installed game is set aside, not deleted, until the new one is in its place (a file in use stops the move) */
+    const fs::path cur = dest / "PS3_GAME", old = dest / "PS3_GAME.old";
+    const bool had = fs::exists(cur, ec);
+    if (had) {
+        fs::remove_all(todsetup::long_path(old), ec);
+        ec.clear();
+        fs::rename(cur, old, ec);
+        if (ec) {
+            *err = "could not replace the installed PS3_GAME (is the game still running?): " + ec.message();
+            cleanup();
+            return false;
+        }
+    }
+    fs::rename(stage_disc / "PS3_GAME", cur, ec);
     if (ec) {
         *err = "could not move PS3_GAME into place: " + ec.message();
+        std::error_code e;
+        if (had) fs::rename(old, cur, e);
+        cleanup();
         return false;
     }
     if (fs::exists(stage_disc / "PS3_DISC.SFB", ec)) fs::rename(stage_disc / "PS3_DISC.SFB", dest / "PS3_DISC.SFB", ec);
     fs::rename(stage / kEbootElfRel, base / kEbootElfRel, ec);
     if (ec) {
         *err = "could not move EBOOT.ELF into place: " + ec.message();
+        cleanup();
         return false;
     }
+    fs::remove_all(todsetup::long_path(old), ec);
     cleanup();
     return true;
 }

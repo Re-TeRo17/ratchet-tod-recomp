@@ -47,8 +47,7 @@ void ps3_hle_register_ctx(uint32_t nid, const char* name, hle_ctx_fn fn);
 TOD_STUB(_cellGcmFunc15, "")
 TOD_STUB(cellSpursLFQueueDetachLv2EventQueue, "")
 TOD_STUB(sys_game_process_exitspawn, "TODO: the game asked to exit/respawn; process keeps running")
-TOD_STUB(cellPadInfoSensorMode, "(Sixaxis; stub is enough)")
-TOD_STUB(cellPadSetSensorMode, "(Sixaxis; stub is enough)")
+/* cellPadInfoSensorMode / cellPadSetSensorMode: implemented in ps3recomp (libs/input/cellPad.c, PAD_MOTION). */
 
 #define TOD_REG(NAME) ps3_hle_register_ctx(ps3_compute_nid(#NAME), #NAME, stub_##NAME)
 
@@ -61,6 +60,4 @@ extern "C" void ps3_load_prx_modules(void)
     TOD_REG(cellSpursLFQueueDetachLv2EventQueue);
     /* cellSaveDataListAutoSave: implemented in ps3recomp (libs/system/cellSaveData.c). */
     TOD_REG(sys_game_process_exitspawn);
-    TOD_REG(cellPadInfoSensorMode);
-    TOD_REG(cellPadSetSensorMode);
 }

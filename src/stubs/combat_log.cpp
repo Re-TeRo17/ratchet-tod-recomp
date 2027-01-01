@@ -17,6 +17,7 @@
  */
 #include "ppu_recomp.h"
 
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -25,8 +26,11 @@
 
 void func_000BAE18_lifted(ppu_context* ctx);
 void func_000BD078_lifted(ppu_context* ctx);
+void func_000BAAB8_lifted(ppu_context* ctx);
+void func_000BA0D8_lifted(ppu_context* ctx);
 void func_00462F38_lifted(ppu_context* ctx);
 void func_00488430_lifted(ppu_context* ctx);
+extern "C" void tod_zurkon_film(uint32_t S);   /* tod_zurkon.cpp */
 void func_00492E68_lifted(ppu_context* ctx);
 void func_00523C00_lifted(ppu_context* ctx);
 void func_0068F0A8_lifted(ppu_context* ctx);
@@ -114,6 +118,12 @@ void func_000BD078(ppu_context* ctx)
     func_000BD078_lifted(ctx);
     if (!on) return;
     const float after = rf(hc + 4);
+    if (after >= before - 0.001f && ln)   /* 21/12: records delivered but not applied (see func_000BD078: flag bit 0, +0x48, dead target) */
+        for (int i = 0; i < ln; i++)
+            if (la[i] > 0.f)
+                fprintf(stderr, "[refused] f=%u hc=%08X lr=%08X amt=%.2f type=%05X fl=%08X w48=%.3f w20=%08X%08X hp=%.1f\n", g_rsx_engine_frame, hc, lr,
+                        la[i], vm_read32(lr_[i] + 0x3C), vm_read32(lr_[i] + 0x18), rf(lr_[i] + 0x48), vm_read32(lr_[i] + 0x20),
+                        vm_read32(lr_[i] + 0x24), before);
     if (after < before - 0.001f) {
         for (int i = 0; i < ln; i++)
             fprintf(stderr, "[hitrec] f=%u hc=%08X #%d rec=%08X amt %.2f -> %.2f type=%05X fl=%08X src=%08X%08X\n", g_rsx_engine_frame, hc, i, lr_[i],
@@ -149,8 +159,10 @@ const char* wname(int w) { return (w >= 0 && w < 32) ? (s_name[w][0] ? s_name[w]
 /* Who did it: the target's health component keeps the last damage's type at +0x24 (a bit mask, one per weapon; +0x28 a
  * sub-kind, +0x38 the attacker's handle -- often a projectile or the Zurkon object). Seen 10/11 (cl4/cl5, log\quit125\dmgatt_an.py):
  * 0x1 Wrench, 0x10 Combuster, 0x100 Buzz Blades, 0x200 Predator, 0x400 Shock Ravager (cl6), 0x800 Tornado, 0x10000 Fusion Grenade (direct), 0x20000 Mr. Zurkon; 0x8000 =
- * explosion (grenade splash, Combuster, Negotiator: not one weapon -> the equipped one). Other types are learned at run time: a
- * kill of type T followed (same or next 3 polls) by XP for weapon W -> T means W. Unknown types -> the equipped weapon. */
+ * explosion (grenade splash, Combuster, Negotiator: not one weapon). Other types are learned at run time: a
+ * kill of type T followed (same or next 3 polls) by XP for weapon W -> T means W. Unknown types print "?": the weapon in
+ * hand is no evidence. The table is about weapons dealing damage, so it says nothing when Ratchet is hit ("?": there is no
+ * table of enemy names) nor in the space levels (always the ship's guns). */
 struct TypeMap { uint32_t type; int wpn; };
 TypeMap s_tmap[48] = { { 0x1, 0 }, { 0x10, 1 }, { 0x100, 5 }, { 0x200, 6 }, { 0x400, 3 }, { 0x800, 4 }, { 0x10000, 2 }, { 0x20000, 16 } };
 int s_tmap_n = 8;
@@ -167,8 +179,25 @@ void learn_type(uint32_t t, int w)
     fprintf(stderr, "[dmg] learned: damage type %05X = weapon %d\n", t, w);
 }
 
+/* the loaded level's path, "<level>/level_cached" (EBOOT .bss, as discord_level.cpp reads it) */
+bool in_space_level()
+{
+    static const char kPrefix[] = "space combat ";
+    for (uint32_t i = 0; kPrefix[i]; i++)
+        if (vm_read8(0x101E7E50u + i) != (uint8_t)kPrefix[i]) return false;
+    return true;
+}
+
 struct Ent { uint32_t ent, obj, hc; float hp; };
 Ent s_ent[4096];
+
+/* A hero by the class of its object (Ratchet, the second hero, Clank alone: the fixed three of tod_cheat.cpp s_hero_vt): on Fastoon the handle
+ * behind tod_hero_entity() names an entity without health, and the hits on Ratchet were written as "target" (#29). */
+bool hero_object(uint32_t obj)
+{
+    const uint32_t vt = vm_read32(obj);
+    return vt == 0x0084A3F8u || vt == 0x0084B7A0u || vt == 0x0084BAC8u;
+}
 
 void scan_health(int m)
 {
@@ -180,6 +209,7 @@ void scan_health(int m)
     const uint32_t G = vm_read32(0x89F1B8);
     const int wpn = gp(G) ? (int)vm_read32(G + 0x42C) : -1;
     refresh_names();
+    const bool space = in_space_level();
     int calls = 0;
     for (uint32_t i = 0; i < count; i++) {
         const uint32_t ent = base + i * 384u;
@@ -191,6 +221,11 @@ void scan_health(int m)
             if (calls >= 48) continue;
             calls++;
             const uint32_t hc = (uint32_t)tod_gcall(func_00251F68, obj, 0x6C);
+            /* test only: TOD_TEST_ENEMY_HP=<n> gives every new target that is not Ratchet n health, so it survives many hits */
+            static const float test_hp = getenv("TOD_TEST_ENEMY_HP") ? (float)atof(getenv("TOD_TEST_ENEMY_HP")) : 0.f;
+            if (test_hp > 0.f && gp(hc) && ent != hero && !hero_object(obj) && rf(hc + 8) >= 5.f && rf(hc + 8) <= 500.f && rf(hc + 4) > 0.f) {
+                uint32_t w; memcpy(&w, &test_hp, 4); vm_write32(hc + 8, w); vm_write32(hc + 4, w);
+            }
             e.ent = ent; e.obj = obj; e.hc = gp(hc) ? hc : 0; e.hp = e.hc ? rf(e.hc + 4) : 0;
             continue;
         }
@@ -198,12 +233,11 @@ void scan_health(int m)
         const float hp = rf(e.hc + 4);
         if (hp < e.hp - 0.001f && e.hp > 0) {
             const float lost = e.hp - hp, mx = rf(e.hc + 8);
-            const bool kill = hp <= 0, me = ent == hero;
+            const bool kill = hp <= 0, me = ent == hero || hero_object(obj);
             const uint32_t t24 = vm_read32(e.hc + 0x24);
             const int tw = me ? -1 : type_weapon(t24);
-            const int who = tw >= 0 ? tw : wpn;
-            const char* wn = wname(who);
-            if (kill && !me) { s_kill_type = t24; s_kill_age = 0; }
+            const char* wn = me ? "?" : space ? "Ship guns" : wname(tw);   /* wname(-1) = "?" */
+            if (kill && !me && !space) { s_kill_type = t24; s_kill_age = 0; }
             fprintf(stderr, "[dmg] f=%u %s ent=%08X lost %.2f hp %.2f -> %.2f / %.2f%s by %s (type %05X%s, equipped %s)\n", g_rsx_engine_frame,
                     me ? "RATCHET" : "target", ent, lost, e.hp, hp, mx, kill ? " KILL" : "", wn, t24, tw >= 0 ? "" : " unknown", wname(wpn));
             if (m >= 3) {   /* research (10/11): who did it? health component words and entity words after the hit */
@@ -226,6 +260,82 @@ void scan_health(int m)
             }
         }
         e.hp = hp;
+    }
+}
+
+/* Area damage (21/12, #39 #42 #46). func_000BAAB8 walks 256 areas of 0x70 bytes ([TOC+0x160], count at +0x7000) once per update and
+ * clears them all: an area has one chance. +0x30 query ticket, +0x40 centre, +0x60 radius, +0x64 state. Ticket: bits 0-18 round,
+ * 19-29 slot, 31 buffer; 2 = query refused. The slot (0xA0 bytes) holds +0x04 list, +0x0C flags (0x100 done), +0x0E count, +0x38 ticket.
+ * func_000BA0D8(r3 = damage record) sends the message to one target and returns 0 when it refuses it. */
+static int s_area_in = 0, s_area_calls = 0, s_area_ok = 0;
+
+void func_000BA0D8(ppu_context* ctx)
+{
+    const bool on = s_area_in != 0;
+    const uint32_t rec = (uint32_t)ctx->gpr[3];
+    uint32_t w[20]; bool gren = false;
+    if (on) for (int i = 0; i < 20; i++) { w[i] = vm_read32(rec + i * 4); if (i >= 4 && w[i] == 0x10000u) gren = true; }
+    func_000BA0D8_lifted(ctx);
+    if (!on) return;
+    s_area_calls++; if ((uint32_t)ctx->gpr[3] & 0xFF) s_area_ok++;
+    if (gren) {
+        fprintf(stderr, "[areamsg] f=%u ret=%u rec:", g_rsx_engine_frame, (uint32_t)ctx->gpr[3] & 0xFF);
+        for (int i = 0; i < 20; i++) fprintf(stderr, " %08X", w[i]);
+        fprintf(stderr, "\n");
+    }
+}
+
+void func_000BAAB8(ppu_context* ctx)
+{
+    if (mode() < 3) { func_000BAAB8_lifted(ctx); return; }
+    struct Area { uint32_t i, st, tk, cur, slot; float x, y, z, r; bool stale, wrong; };
+    static Area a[256];
+    const uint32_t toc = (uint32_t)ctx->gpr[2];
+    const uint32_t tab = vm_read32(toc + 0x160), made = vm_read32(tab + 0x7000);
+    const uint32_t cur = vm_read32(vm_read32(toc + 0x178)) & 0x7FFFF, hi = vm_read32(toc + 0x17C), lo = vm_read32(toc + 0x180);
+    int n = 0;
+    for (uint32_t i = 0; i < 256; i++) {
+        const uint32_t e = tab + i * 0x70, st = vm_read32(e + 0x64);
+        if (!st) continue;
+        Area& q = a[n++];
+        q.i = i; q.st = st; q.tk = vm_read32(e + 0x30); q.cur = cur;
+        q.x = rf(e + 0x40); q.y = rf(e + 0x44); q.z = rf(e + 0x48); q.r = rf(e + 0x60);
+        const uint32_t gen = q.tk & 0x7FFFF; uint32_t next = (gen + 1) & 0x7FFFF;
+        if (next < 4) next = 4;
+        q.stale = gen != cur && next != cur;
+        q.slot = hi + ((q.tk >> 19) & 0x7FF) * 0xA0 - ((q.tk >> 31) ? hi - lo : 0);
+        q.wrong = !q.stale && vm_read32(q.slot + 0x38) != q.tk;
+    }
+    s_area_in = 1; s_area_calls = s_area_ok = 0;
+    func_000BAAB8_lifted(ctx);
+    s_area_in = 0;
+    if (!n && !made) return;
+    fprintf(stderr, "[area] f=%u made=%u live=%d sent=%d accepted=%d\n", g_rsx_engine_frame, made, n, s_area_calls, s_area_ok);
+    uint32_t cnt = 0; const uint32_t base = tod_ent_table(&cnt);
+    for (int k = 0; k < n; k++) {
+        const Area& q = a[k];
+        const bool same = !q.stale && !q.wrong;
+        fprintf(stderr, "[area]  #%u st=%u tk=%08X round=%u %s found=%d flags=%04X c=%.1f %.1f %.1f r=%.2f near:", q.i, q.st, q.tk, q.cur,
+                q.tk == 2 ? "REFUSED" : q.stale ? "EXPIRED" : q.wrong ? "OVERWRITTEN" : "ok", same ? (int)vm_read16(q.slot + 0xE) : -1,
+                same ? vm_read16(q.slot + 0xC) : 0u, q.x, q.y, q.z, q.r);
+        for (uint32_t i = 0; gp(base) && i < cnt; i++) {
+            const uint32_t ent = base + i * 384u;
+            if ((vm_read32(ent + 0x64) & 0xFFFF) != i || !gp(vm_read32(ent + 0x40))) continue;
+            const float dx = rf(ent + 0x30) - q.x, dy = rf(ent + 0x34) - q.y, dz = rf(ent + 0x38) - q.z, d2 = dx * dx + dy * dy + dz * dz;
+            if (d2 > (q.r + 1.f) * (q.r + 1.f)) continue;
+            if (i < 4096 && s_ent[i].ent == ent && s_ent[i].hc && s_ent[i].hp > 0) fprintf(stderr, " %08X(%.1f hp %.0f)", ent, sqrtf(d2), s_ent[i].hp);
+        }
+        fprintf(stderr, "\n");
+        static int dumps = 0;
+        if (same && q.st == 2 && q.r > 1.2f && q.r != 3.0f && dumps < 60) {
+            dumps++;
+            const uint32_t list = vm_read32(q.slot + 4), nf = vm_read16(q.slot + 0xE);
+            fprintf(stderr, "[arealist] slot:");
+            for (int i = 0; i < 40; i++) fprintf(stderr, " %08X", vm_read32(q.slot + i * 4));
+            fprintf(stderr, "\n[arealist] list %08X n=%u:", list, nf);
+            for (uint32_t i = 0; gp(list) && i < nf * 8 && i < 128; i++) fprintf(stderr, "%s%08X", i % 8 ? " " : " | ", vm_read32(list + i * 4));
+            fprintf(stderr, "\n");
+        }
     }
 }
 
@@ -290,6 +400,7 @@ void func_00488430(ppu_context* ctx)
     s_upg_count++;
     s_upg_id = id;
     const uint32_t S = vm_read32(toc + 0x68EC);
+    tod_zurkon_film(S);
     if (mode() >= 3 && gp(S)) fprintf(stderr, "[upg] start id=%d level %d -> %d: models %08X %08X, +14 %d +18 %d\n", id, lo, hi, vm_read32(S + 0xC),
                        vm_read32(S + 0x10), (int)vm_read32(S + 0x14), (int)vm_read32(S + 0x18));
 }
@@ -694,8 +805,12 @@ void func_0068ED48(ppu_context* ctx)
     /* every placed instance: (class index, record, entity), so the cheat can clone the record of a REAL enemy of a class (the
      * same class can have instances with other update types: sp27, clone of the 1st record of idx 27 = vt 00854728, enemy = 00849378) */
 
-    if (!g_tod_spawn_cloning && g_tod_inst_n < 8192 && idx < 0x400) { g_tod_inst_list[g_tod_inst_n][0] = idx; g_tod_inst_list[g_tod_inst_n][1] = rec;
-        g_tod_inst_list[g_tod_inst_n][2] = g_tod_last_spawn; g_tod_inst_n++; }
+    if (!g_tod_spawn_cloning && idx < 0x400) {
+        static uint32_t oldest;   /* the list is full after a few levels: the oldest entries go */
+        if (g_tod_inst_n < 8192) oldest = 0;     /* the waves compact the list */
+        const uint32_t at = g_tod_inst_n < 8192 ? g_tod_inst_n++ : oldest++ % 8192;
+        g_tod_inst_list[at][0] = idx; g_tod_inst_list[at][1] = rec; g_tod_inst_list[at][2] = g_tod_last_spawn;
+    }
     if (!on) return;
     static int printed = 0;
     if (printed++ < 40) {

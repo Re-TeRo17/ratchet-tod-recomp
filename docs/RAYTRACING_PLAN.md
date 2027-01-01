@@ -1,7 +1,23 @@
 # Ray tracing "remaster pack": feasibility study and plan
 
-Status: study only. Nothing described here is implemented. No runtime code was
-changed to produce this document; the measurements come from two short runs of
+**Historical study.** This is the feasibility study written before any ray
+tracing code existed. It is kept for the technical notes. It is not a roadmap and
+it does not say what a future version will contain.
+
+As of 2.0.0:
+
+- The old experimental options `RT_AO`, `RT_AO_QUALITY` and `RSX_SSR` are gone
+  from both settings menus and from the `tod.ini` template. Old lines in
+  `tod.ini` are ignored, with one line in the log. The code behind them is still
+  there and they can only be switched on as environment variables, for
+  development. They are not supported.
+- `RT_REFL` is an early reflection prototype with no menu entry.
+- The effects offered to players are the remastered effects listed in
+  [SETTINGS.md](SETTINGS.md). Turning one of them on is not the same as the
+  old options, and an old `tod.ini` does not turn them on.
+
+The text below describes the game and the renderer as they were when the study
+was made. No runtime code was changed to produce it; the measurements come from two short runs of
 the existing diagnostics (`RSX_DRAW_STATS`, `RSX_PRESENT_LOG`, `RSX_GPU_TIME`,
 `RSX_DRAW_TRACE_FRAME`, `RSX_CONST_LOG`) plus the HLSL dumps the renderer
 already writes (`RSX_HLSL_DUMP_DIR`).
@@ -374,6 +390,9 @@ lighting means RT shadow/AO must be *added* in a way that does not double-darken
 
 ## 6. Pre-setup to do now (no change to performance when off)
 
+Note (2.0.0): this section is the original proposal. The `RT_*` keys it lists
+are not settings of the released port; see the note at the top.
+
 Rule: with every `RT_*` key off, the only cost may be a few predictable
 branches outside the per-draw hot path. Nothing here may add per-draw work to
 the walker (the CPU bottleneck).
@@ -462,7 +481,11 @@ magnitude.
 
 ---------------------------------------------------------------------------
 
-## Status (branch rt-ao, RTAO implemented; section written after the first working version)
+## Ray-traced ambient occlusion prototype (development notes, not an option since 2.0.0)
+
+These notes were written after the first working version of the prototype.
+`RT_AO` is no longer read from `tod.ini`; where the text below says
+"tod.ini / env", only the environment variable works.
 
 FACT (measured, Metropolis, spot.pad replay, 1280x720 window, RTX 3070, RT_AO=1):
 - DXR probe on the RTX 3070: raytracing tier 1.1, SM 6.5, ID3D12Device5 present. Logged at start (`[rt] DXR probe`).

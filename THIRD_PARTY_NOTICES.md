@@ -9,6 +9,8 @@ Ratchet & Clank: Tools of Destruction Recompiled includes or links the following
 | [Dear ImGui](https://github.com/ocornut/imgui) 1.92.9b, (c) 2014-2026 Omar Cornut (`third_party/imgui`) | The in-game settings page | MIT (text below) |
 | ATRAC3 / ATRAC3+ decoder from FFmpeg, as extracted by [PPSSPP](https://github.com/hrydgard/ppsspp) (`ps3recomp/third_party/at3_standalone`) | Decoding the game's ATRAC audio | **LGPL-2.1-or-later**, see below |
 | stb_image, stb_image_write, stb_truetype by Sean Barrett (in `ps3recomp/libs`) | PNG/JPEG decoding and font rendering for the PS3 library implementations | Public domain / MIT (see each file) |
+| [AMD FidelityFX Super Resolution 1.0](https://github.com/GPUOpen-Effects/FidelityFX-FSR), (c) 2021 Advanced Micro Devices, Inc. (`ps3recomp/libs/video/fsr1`) | Upscaling and sharper movies | MIT (`licenses/FSR1-MIT.txt` next to `tod.exe`, `ps3recomp/libs/video/fsr1/license.txt` in the source) |
+| [AMD FidelityFX Super Resolution 2.2](https://github.com/GPUOpen-Effects/FidelityFX-FSR2), (c) 2022-2023 Advanced Micro Devices, Inc. (`ps3recomp/libs/video/fsr2`) | Upscaling | MIT (`licenses/FSR2-MIT.txt` next to `tod.exe`, `ps3recomp/libs/video/fsr2/license.txt` in the source) |
 | [SDL2](https://libsdl.org), (c) 1997-2025 Sam Lantinga (`SDL2.dll`) | Controllers | zlib licence |
 | [zlib](https://zlib.net), (c) 1995-2024 Jean-loup Gailly and Mark Adler (`z.dll`) | Decompression | zlib licence |
 | Microsoft Visual C++ runtime, DirectX 12 / DXGI / D3DCompiler | Not distributed here: they come with Windows and with the Redistributable you install | Microsoft terms |

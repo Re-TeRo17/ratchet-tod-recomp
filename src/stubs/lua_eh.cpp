@@ -30,10 +30,12 @@
 extern "C" {
 void ps3_indirect_call(ppu_context* ctx);
 int* ps3_ppu_dispatch_depth_slot(void);
+void ppu_dump_guest_stack(ppu_context*, const char*);
 extern PPU_THREAD_LOCAL void (*g_trampoline_fn)(void*);
 }
 void func_00671A28_lifted(ppu_context* ctx);   /* unused fallback, kept for symmetry */
 void func_008268B4_lifted(ppu_context* ctx);
+void func_00671AB8_lifted(ppu_context* ctx);
 
 namespace {
 
@@ -67,8 +69,8 @@ void dump_error(uint32_t L, uint32_t buf, uint32_t status, const GuestLongjmp& e
 {
     const uint32_t top  = vm_read32(L + 8);
     const uint32_t base = vm_read32(L + 12);
-    fprintf(stderr, "[lua-eh] caught L=0x%08X buf=0x%08X status=%u L.status=%u top=0x%08X base=0x%08X "
-                    "nCcalls=%u ci=0x%08X\n", L, buf, status, vm_read8(L + 6), top, base,
+    fprintf(stderr, "[lua-eh] %s L=0x%08X buf=0x%08X status=%u L.status=%u top=0x%08X base=0x%08X "
+                    "nCcalls=%u ci=0x%08X\n", buf ? "caught" : "NOT caught", L, buf, status, vm_read8(L + 6), top, base,
             (unsigned)vm_read16(L + 0x34), vm_read32(L + 0x14));
     if (top >= 0x10000 && top < 0xF0000000u) {
         dump_tvalue("top-1", top - 8);
@@ -87,6 +89,25 @@ void dump_error(uint32_t L, uint32_t buf, uint32_t status, const GuestLongjmp& e
         sp = back;
     }
     fprintf(stderr, "\n");
+}
+
+/* 23/12: every different error message once, always (a script that dies in silence leaves a menu on its placeholder texts) */
+void log_new_error(uint32_t L, uint32_t status)
+{
+    static uint32_t seen[64]; static int n;
+    const uint32_t top = vm_read32(L + 8);
+    if (n >= 64 || top < 0x10008u || top >= 0xF0000000u) return;
+    char txt[200]; uint32_t k = 0;
+    const uint32_t v = vm_read32(top - 4);
+    if (vm_read32(top - 8) == 4u && v >= 0x10000u) {
+        const uint32_t len = vm_read32(v + 12);
+        for (; k < len && k < sizeof txt - 1; k++) { const char c = (char)vm_read8(v + 16 + k); txt[k] = (c == '\n' || c == '\r') ? '|' : c; }
+    }
+    txt[k] = 0;
+    uint32_t h = 2166136261u ^ status; for (uint32_t i = 0; i < k; i++) h = (h ^ (uint8_t)txt[i]) * 16777619u;
+    for (int i = 0; i < n; i++) if (seen[i] == h) return;
+    seen[n++] = h;
+    fprintf(stderr, "[lua-eh] error on L=%08X status=%u: %s\n", L, status, k ? txt : "(no text)");
 }
 
 /* jmp_buf EAs of the active native setjmp frames on this host thread (innermost last). */
@@ -156,7 +177,7 @@ void func_00671A28(ppu_context* ctx)
         }
         *depth = depth0; g_trampoline_fn = nullptr;
         status = vm_read32(nsp + 0x294);                   /* luaD_throw stored errcode at lj+0x224 */
-        if (lua_eh_debug()) dump_error(L, buf, status, e);
+        if (lua_eh_debug()) dump_error(L, buf, status, e); else log_new_error(L, status);
     }
     t_frames.pop_back();
     vm_write32(L + 0x50, vm_read32(lj));                   /* L->errorJmp = lj.previous */
@@ -181,4 +202,17 @@ void func_008268B4(ppu_context* ctx)
         }
     }
     func_008268B4_lifted(ctx);
+}
+
+/* luaD_throw(L, status). With no protected call around it the game ends here with exit code 1 (GitHub #50): say why first. */
+void func_00671AB8(ppu_context* ctx)
+{
+    const uint32_t L = (uint32_t)ctx->gpr[3];
+    if (L >= 0x10000u && !vm_read32(L + 0x50)) {
+        fprintf(stderr, "[lua-eh] error outside every protected call, the game will close:\n");
+        dump_error(L, 0, (uint32_t)ctx->gpr[4], GuestLongjmp{ 0, 0, (uint32_t)ctx->lr, (uint32_t)ctx->gpr[1] });
+        ppu_dump_guest_stack(ctx, "lua-eh");
+        fflush(stderr);
+    }
+    func_00671AB8_lifted(ctx);
 }
