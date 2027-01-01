@@ -174,7 +174,7 @@ numbers), audio and video, input, saves, mods folder.
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/05_duo_chrome.jpg" alt="Ratchet and Clank: Chrome and eyes"><br><sub><b>Ratchet and Clank</b> - chrome and eyes</sub></td>
-    <td width="50%"><img src="docs/screenshots/06_pirate_paint.jpg" alt="Robot pirate: Chipped paint and steel"><br><sub><b>Robot pirate</b> - chipped paint and steel</sub></td>
+    <td width="50%"><img src="docs/screenshots/06_warbot_metal.jpg" alt="Talwyn's war robot: Worn metal"><br><sub><b>Talwyn's war robot</b> - worn metal</sub></td>
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/08_zoni.jpg" alt="The Zoni: Chrome, sparks and glow"><br><sub><b>The Zoni</b> - chrome, sparks and glow</sub></td>
