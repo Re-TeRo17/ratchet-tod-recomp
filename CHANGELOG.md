@@ -41,7 +41,38 @@ The last major update of the port.
 ### New, off by default
 Turn these on in the options menu or in the F1 page.
 Recommended at 4K with these effects on: MSAA x4, above all on a graphics card with 8 GB of memory.
-- A "Remastered effects" page with 26 effects, explained one by one below.
+- A "Remastered effects" page with 26 effects. Each has its own line in the options menu and in F1 and applies at once. Most have two strengths, On and Strong. Most cost graphics card time, so turn on the ones you like:
+  - Surfaces
+    - **Better water:** water and lava get moving waves, clearer depth, foam at the shore and stronger reflections.
+    - **Floor reflections:** shiny floors, like metal, marble and ice, mirror the characters, walls and lights on the screen.
+    - **Better ice and glass:** they reflect the scene, with depth, bright edges and glints.
+    - **Better metal:** Clank, the wrench, armor parts and polished metal mirror the scene around them.
+    - **Better materials:** cloth, leather, wood and stone get more relief and grain.
+    - **Better foliage:** leaves and trees sway in the wind, catch the light and look sharper.
+  - Characters
+    - **Better fur:** real depth for the fur on Ratchet's ears, and relief on his nose and eyebrows.
+    - **Better eyes:** the eyes of Ratchet and other characters shine and mirror the scene.
+  - Fire, smoke and weather
+    - **Better smoke, fire and shots:** fuller smoke and steam; fire, lasers, shots and explosions glow.
+    - **Better sparks:** a white-hot core, smaller sparks that fall, and a colour that cools down.
+    - **Heat haze:** the air shimmers above fire, and explosions keep the colours of flame instead of turning white.
+    - **Better snow and rain:** denser and with depth, in the levels that have them.
+    - **Better sky:** clouds drift and change shape, with sunlight on their edges.
+  - Light and shadow
+    - **Light from fire and lasers:** they light up the floors and walls near them.
+    - **Bounced light:** light bounces between nearby surfaces, and corners get softer shadows.
+    - **Contact shadows:** small shadows where feet and objects touch the ground.
+    - **Light shafts:** rays of light from the bright sky.
+    - **Adaptive brightness:** the picture slowly adapts to dark and bright places, like an eye.
+  - Camera and picture
+    - **Depth of field:** what is out of focus is softly blurred, mostly in cutscenes.
+    - **Motion blur:** the scene blurs when the camera turns fast; characters stay sharp.
+    - **Lens flares:** reflections in the lens from the sun and strong lights.
+    - **Chromatic aberration:** colours split slightly towards the edges, like a real lens.
+    - **Vignette:** the corners of the picture are slightly darker.
+    - **Film grain:** a fine grain over the game and the movies, in three strengths.
+    - **Sharpening:** fine details stand out more.
+    - **Sharper movies (FSR 1):** the full-screen movies are enlarged with AMD FSR 1.
 - Live effect viewer: with the free camera on, F11 stops the world, orbits the camera and tunes the active effects.
 - FSR 1 and FSR 2 upscaling (#4).
 - Free camera and photo mode on F6 (#43): stop the world, zoom, tilt, save a PNG with F9.
@@ -56,45 +87,6 @@ Recommended at 4K with these effects on: MSAA x4, above all on a graphics card w
 - Mr. Zurkon as a weapon, sold in the shop.
 - The F1 cheats and options also in the game's menus (creating, renaming and deleting your own fights stays in F1).
 - Teleport window (F5) with pictures, and a selector for 69 cutscenes and movies. Pictures are made on your PC as you visit.
-
-#### Remastered effects, one by one
-There are 26. Each has its own line in the options menu and in F1, is off by default and applies at once. Most have two strengths, On and Strong. Most cost graphics card time, so turn on the ones you like.
-
-**Surfaces**
-- **Better water:** water and lava get moving waves, clearer depth, foam at the shore and stronger reflections.
-- **Floor reflections:** shiny floors, like metal, marble and ice, mirror the characters, walls and lights on the screen.
-- **Better ice and glass:** they reflect the scene, with depth, bright edges and glints.
-- **Better metal:** Clank, the wrench, armor parts and polished metal mirror the scene around them.
-- **Better materials:** cloth, leather, wood and stone get more relief and grain.
-- **Better foliage:** leaves and trees sway in the wind, catch the light and look sharper.
-
-**Characters**
-- **Better fur:** real depth for the fur on Ratchet's ears, and relief on his nose and eyebrows.
-- **Better eyes:** the eyes of Ratchet and other characters shine and mirror the scene.
-
-**Fire, smoke and weather**
-- **Better smoke, fire and shots:** fuller smoke and steam; fire, lasers, shots and explosions glow.
-- **Better sparks:** a white-hot core, smaller sparks that fall, and a colour that cools down.
-- **Heat haze:** the air shimmers above fire, and explosions keep the colours of flame instead of turning white.
-- **Better snow and rain:** denser and with depth, in the levels that have them.
-- **Better sky:** clouds drift and change shape, with sunlight on their edges.
-
-**Light and shadow**
-- **Light from fire and lasers:** they light up the floors and walls near them.
-- **Bounced light:** light bounces between nearby surfaces, and corners get softer shadows.
-- **Contact shadows:** small shadows where feet and objects touch the ground.
-- **Light shafts:** rays of light from the bright sky.
-- **Adaptive brightness:** the picture slowly adapts to dark and bright places, like an eye.
-
-**Camera and picture**
-- **Depth of field:** what is out of focus is softly blurred, mostly in cutscenes.
-- **Motion blur:** the scene blurs when the camera turns fast; characters stay sharp.
-- **Lens flares:** reflections in the lens from the sun and strong lights.
-- **Chromatic aberration:** colours split slightly towards the edges, like a real lens.
-- **Vignette:** the corners of the picture are slightly darker.
-- **Film grain:** a fine grain over the game and the movies, in three strengths.
-- **Sharpening:** fine details stand out more.
-- **Sharper movies (FSR 1):** the full-screen movies are enlarged with AMD FSR 1.
 
 ### Known bugs
 Not fixed, because we could not reproduce them. A log helps (`log\tod.log`, plus the planet and what you were doing):
