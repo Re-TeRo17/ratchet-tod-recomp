@@ -31,9 +31,10 @@ The last major update of the port.
 - Restarting from the options overwrote the detailed log of the session.
 - Some Italian menu texts had wrong accents, and a Dutch one had a letter the game font does not have.
 - The game threads get more stack space, after a report of "ran out of stack space" (#47). We can't confirm that it fixes that crash.
+- Files that were missing from the repository, needed to build the port yourself, are now there: the options menu script and the scripts that make the faster animation and collision code from your own copy of the game. The LGPL-2.1 licence text was missing too (#49).
 
 ### Changed
-- No more `Install.bat` / `Play.bat`: start `tod.exe`. It installs on the first run and writes `log\tod.log`. (A small `Play.bat` is still in the zip, only so that the updater of older versions accepts it.)
+- No more `Install.bat` / `Play.bat` (#16): start `tod.exe`. It installs on the first run and writes `log\tod.log`. (A small `Play.bat` is still in the zip, only so that the updater of older versions accepts it.)
 - The zip no longer contains `tod.ini`, so unpacking over an old folder keeps your settings.
 - Most settings now apply at once; the game language still needs a restart.
 - A late sound block is now covered instead of leaving a gap (#2, #44, #45). We could not reproduce the crackling, so it may still happen.
