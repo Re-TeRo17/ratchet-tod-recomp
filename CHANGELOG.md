@@ -24,7 +24,7 @@ The last major update of the port.
 - The installer now says what is wrong: a path that is too long, a folder it cannot write to, or the wrong game executable (#1, #19, #20).
 - The options menu showed the wrong value for settings typed by hand in `tod.ini`, such as a custom window size.
 - Restarting from the options overwrote the detailed log of the session.
-- Some Italian menu texts had wrong accents.
+- Some Italian menu texts had wrong accents, and a Dutch one had a letter the game font does not have.
 - The game threads get more stack space, after a report of "ran out of stack space" (#47). We can't confirm that it fixes that crash.
 - Fewer hitches in heavy fights: video memory is reused more (17 slow frames instead of 41 in our test fight on Rykan V, and about 900 MB less at 4K).
 - The game uses less processor time while paused.
@@ -34,12 +34,13 @@ The last major update of the port.
 - The zip no longer contains `tod.ini`, so unpacking over an old folder keeps your settings.
 - Most settings now apply at once; the game language still needs a restart.
 - A late sound block is now covered instead of leaving a gap (#2, #44, #45). We could not reproduce the crackling, so it may still happen.
-- Processors without AVX2 get a second, compatible executable, picked automatically (SSE4.2 needed). Not tested on a real old processor (#7, #15).
 - The executable is now optimised with a profile taken from a real fight, so the busiest scenes cost less processor time.
 - The experimental ray-traced ambient occlusion and screen-space reflections are gone. Old lines in `tod.ini` do no harm.
 
-### New, off by default
-Turn these on in the options menu or in the F1 page.
+### New
+- **Support for older processors (#7, #15):** the game now also runs on processors without AVX2, like Intel Core of the 1st to 3rd generation and AMD FX. `tod.exe` picks the compatible version by itself; there is nothing to set. It needs SSE4.2 and is slower than the normal version. Not tested on a real old processor yet.
+
+Everything below is off by default: turn it on in the options menu or in the F1 page.
 Recommended at 4K with these effects on: MSAA x4, above all on a graphics card with 8 GB of memory.
 - A "Remastered effects" page with 26 effects. Each has its own line in the options menu and in F1 and applies at once. Most have two strengths, On and Strong. Most cost graphics card time, so turn on the ones you like:
   - Surfaces
