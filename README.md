@@ -19,7 +19,7 @@ Direct3D 12, up to 4K and 60 fps.
 [![Get it on RecompLauncher](https://recomplauncher.com/assets/press/launcher/badge-dark.svg)](https://recomplauncher.com/game/ratchet-tod-recomp)
 [![Verified developer on RecompStore](https://recompstore.com/assets/press/verified-dark.svg)](https://recompstore.com/dev/re-tero17)
 
-<img src="docs/screenshots/00_version_2.jpg" alt="Version 2.0.0: Kerchu City, running natively on PC at 4K with the remastered effects on" width="100%">
+<img src="docs/screenshots/00_version_2.jpg" alt="Version 2.0.0: Clank up close, running natively on PC at 4K with the remastered effects on" width="100%">
 
 <a href="https://github.com/Re-TeRo17/ratchet-tod-recomp/releases"><img src="docs/images/nav_download.png" alt="Download" width="250"></a>
 <a href="#installing"><img src="docs/images/nav_install.png" alt="Install" width="250"></a>
@@ -68,6 +68,7 @@ on 20 October 2026). The game can be played from start to finish, but the port i
   sparks, heat haze, sky, snow and rain, bounced light, light shafts, contact shadows, depth of field, motion
   blur, film grain and more. Each one is explained in the [changelog](CHANGELOG.md). They cost graphics card time.
 - **Weapons that did no damage** and **the freeze while loading animations** are fixed.
+- **Overall performance fixes and improvements:** fewer hitches in heavy fights, less video memory at 4K, less processor time.
 - **No more `Install.bat` and `Play.bat`:** start `tod.exe`; the first time it installs the game.
   (A small `Play.bat` is still in the zip, only so that the updater of older versions accepts it.)
 - **FSR 1 and FSR 2 upscaling**, field of view, free camera with photo mode (F6), direct mouse camera, Sixaxis motion controls,
@@ -164,28 +165,32 @@ numbers), audio and video, input, saves, mods folder.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/01_metropolis.jpg" alt="Metropolis (Kerwan): 4K and beyond, with MSAA"><br><sub><b>Metropolis (Kerwan)</b> - 4K and beyond, with MSAA</sub></td>
-    <td width="50%"><img src="docs/screenshots/02_ratchet.jpg" alt="Ratchet: better fur, eyes and metal"><br><sub><b>Ratchet</b> - better fur, eyes and metal</sub></td>
+    <td width="50%"><img src="docs/screenshots/01_clank_metal.jpg" alt="Clank, Fastoon: Metal and depth of field"><br><sub><b>Clank, Fastoon</b> - metal and depth of field</sub></td>
+    <td width="50%"><img src="docs/screenshots/02_ratchet_profile.jpg" alt="Ratchet: Fur, eyes and leather"><br><sub><b>Ratchet</b> - fur, eyes and leather</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/03_cobalia_water.jpg" alt="Cobalia: water that reflects the scene"><br><sub><b>Cobalia</b> - water that reflects the scene</sub></td>
-    <td width="50%"><img src="docs/screenshots/04_iris_ice.jpg" alt="Iris: snow and ice"><br><sub><b>Iris</b> - snow and ice</sub></td>
+    <td width="50%"><img src="docs/screenshots/03_ratchet_fur.jpg" alt="Ratchet: Fur up close"><br><sub><b>Ratchet</b> - fur up close</sub></td>
+    <td width="50%"><img src="docs/screenshots/04_talwyn_blur.jpg" alt="Talwyn: Foreground blur"><br><sub><b>Talwyn</b> - foreground blur</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/05_imperial_rain.jpg" alt="Imperial Fight Fest: heavier rain"><br><sub><b>Imperial Fight Fest</b> - heavier rain</sub></td>
-    <td width="50%"><img src="docs/screenshots/06_meridian_floors.jpg" alt="Meridian City: glass and shiny floors"><br><sub><b>Meridian City</b> - glass and shiny floors</sub></td>
+    <td width="50%"><img src="docs/screenshots/05_duo_chrome.jpg" alt="Ratchet and Clank: Chrome and eyes"><br><sub><b>Ratchet and Clank</b> - chrome and eyes</sub></td>
+    <td width="50%"><img src="docs/screenshots/06_pirate_paint.jpg" alt="Robot pirate: Chipped paint and steel"><br><sub><b>Robot pirate</b> - chipped paint and steel</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/07_rykan_lava.jpg" alt="Rykan V: lava and fire"><br><sub><b>Rykan V</b> - lava and fire</sub></td>
-    <td width="50%"><img src="docs/screenshots/08_sargasso_foliage.jpg" alt="Sargasso: foliage that moves"><br><sub><b>Sargasso</b> - foliage that moves</sub></td>
+    <td width="50%"><img src="docs/screenshots/08_zoni.jpg" alt="The Zoni: Chrome, sparks and glow"><br><sub><b>The Zoni</b> - chrome, sparks and glow</sub></td>
+    <td width="50%"><img src="docs/screenshots/09_cobalia_water.jpg" alt="Cobalia: Water"><br><sub><b>Cobalia</b> - water</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/09_rykan_waves.jpg" alt="Rykan V: enemy waves"><br><sub><b>Rykan V</b> - enemy waves</sub></td>
-    <td width="50%"><img src="docs/screenshots/10_stratus_photo.jpg" alt="Stratus City: taken with the free camera"><br><sub><b>Stratus City</b> - taken with the free camera</sub></td>
+    <td width="50%"><img src="docs/screenshots/10_cobalia_plants.jpg" alt="Cobalia: Stone and plants"><br><sub><b>Cobalia</b> - stone and plants</sub></td>
+    <td width="50%"><img src="docs/screenshots/11_rykan_lava.jpg" alt="Rykan V: Lava"><br><sub><b>Rykan V</b> - lava</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/12_metropolis_fountain.jpg" alt="Metropolis, Kerwan: Fountains and brass"><br><sub><b>Metropolis, Kerwan</b> - fountains and brass</sub></td>
+    <td width="50%"><img src="docs/screenshots/13_iris_ice.jpg" alt="Iris: Ice, snow and light shafts"><br><sub><b>Iris</b> - ice, snow and light shafts</sub></td>
   </tr>
 </table>
 
-<sub>Taken in 2.0.0 in 4K with MSAA x4, the free camera and the optional remastered effects on (they are off by default),
+<sub>Taken in 2.0.0 in 4K with MSAA, in cutscenes and with the free camera, with the optional remastered effects on (they are off by default),
 then downscaled, captioned and saved as JPEG for this page.</sub>
 
 ### Videos

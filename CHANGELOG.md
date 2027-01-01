@@ -5,6 +5,11 @@
 The last major update of the port.
 
 ### Fixed
+
+- **Overall performance fixes and improvements:**
+  - Fewer hitches in heavy fights: video memory is reused more, so the game goes over its video memory limit far less often (17 slow frames instead of 41 in our test fight on Rykan V, and about 900 MB less at 4K).
+  - Less processor time in the busiest scenes: the whole executable is optimised with a profile taken from a real fight, and collision checks copy less memory.
+  - Less processor time while the game is paused.
 - Weapons that sometimes did no damage: Fusion Grenade, Predator Launcher, Shock Ravager and other weapons with explosions or projectiles (#39, #42, #46). Same cause: the Tornado Launcher sometimes hurt Ratchet (#29).
 - A freeze where the game stopped forever while waiting for an animation job. We could trigger it on purpose and it no longer happens. It is very likely the one reported in #23, #31, #35, #36, #37, #44, #51 and #52, but that is not proven. If it still happens, wait about 10 seconds, close the game and attach `log\tod.log`.
 - A freeze when entering the options menu, reported by one player: the damaged menu data is now repaired.
@@ -26,15 +31,12 @@ The last major update of the port.
 - Restarting from the options overwrote the detailed log of the session.
 - Some Italian menu texts had wrong accents, and a Dutch one had a letter the game font does not have.
 - The game threads get more stack space, after a report of "ran out of stack space" (#47). We can't confirm that it fixes that crash.
-- Fewer hitches in heavy fights: video memory is reused more (17 slow frames instead of 41 in our test fight on Rykan V, and about 900 MB less at 4K).
-- The game uses less processor time while paused.
 
 ### Changed
 - No more `Install.bat` / `Play.bat`: start `tod.exe`. It installs on the first run and writes `log\tod.log`. (A small `Play.bat` is still in the zip, only so that the updater of older versions accepts it.)
 - The zip no longer contains `tod.ini`, so unpacking over an old folder keeps your settings.
 - Most settings now apply at once; the game language still needs a restart.
 - A late sound block is now covered instead of leaving a gap (#2, #44, #45). We could not reproduce the crackling, so it may still happen.
-- The executable is now optimised with a profile taken from a real fight, so the busiest scenes cost less processor time.
 - The experimental ray-traced ambient occlusion and screen-space reflections are gone. Old lines in `tod.ini` do no harm.
 
 ### New
