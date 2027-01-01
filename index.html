@@ -12,7 +12,7 @@
 <title>Ratchet &amp; Clank: Tools of Destruction Recompiled</title>
 <meta name="description" content="Play Ratchet &amp; Clank: Tools of Destruction (Ratchet and Clank Future, PS3) natively on PC: a free fan-made recompilation, no emulator, Direct3D 12, up to 4K, 60 fps and ultrawide. Bring your own copy of the game.">
 <link rel="canonical" href="https://re-tero17.github.io/ratchet-tod-recomp/">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Ratchet & Clank: Tools of Destruction Recompiled","alternateName":["Ratchet and Clank Tools of Destruction PC","Ratchet & Clank Future: Tools of Destruction PC port","ToD Recomp"],"applicationCategory":"GameApplication","operatingSystem":"Windows 10, Windows 11","softwareVersion":"1.3.0","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"url":"https://re-tero17.github.io/ratchet-tod-recomp/","downloadUrl":"https://github.com/Re-TeRo17/ratchet-tod-recomp/releases/latest","codeRepository":"https://github.com/Re-TeRo17/ratchet-tod-recomp","description":"Fan-made native PC port of Ratchet & Clank: Tools of Destruction (PS3) by static recompilation. Direct3D 12, up to 4K and 60 fps. Requires your own copy of the game."}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Ratchet & Clank: Tools of Destruction Recompiled","alternateName":["Ratchet and Clank Tools of Destruction PC","Ratchet & Clank Future: Tools of Destruction PC port","ToD Recomp"],"applicationCategory":"GameApplication","operatingSystem":"Windows 10, Windows 11","softwareVersion":"2.0.0","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"url":"https://re-tero17.github.io/ratchet-tod-recomp/","downloadUrl":"https://github.com/Re-TeRo17/ratchet-tod-recomp/releases/latest","codeRepository":"https://github.com/Re-TeRo17/ratchet-tod-recomp","description":"Fan-made native PC port of Ratchet & Clank: Tools of Destruction (PS3) by static recompilation. Direct3D 12, up to 4K and 60 fps. Requires your own copy of the game."}</script>
 <meta property="og:type" content="website">
 <meta property="og:title" content="Ratchet &amp; Clank: Tools of Destruction Recompiled">
 <meta property="og:description" content="Native on PC. No emulator, Direct3D 12, up to 4K and 60 fps. Fan project; your own copy of the game is required.">
@@ -31,11 +31,11 @@
 <body>
 <nav aria-label="Main"><div class="wrap">
 <a class="brand" href="#top">ToD Recomp</a>
-<a class="l" href="#about">About</a><a class="l" href="#new">What's new</a><a class="l" href="#roadmap">Roadmap</a><a class="l" href="#install">Install</a><a class="l" href="#requirements">Requirements</a><a class="l" href="#faq">FAQ</a><a class="l" href="#support">Support</a><a class="l" href="#community">Community</a>
+<a class="l" href="#about">About</a><a class="l" href="#new">What's new</a><a class="l" href="#install">Install</a><a class="l" href="#requirements">Requirements</a><a class="l" href="#faq">FAQ</a><a class="l" href="#support">Support</a><a class="l" href="#community">Community</a>
 </div></nav>
 
 <header class="hero" id="top"><div class="wrap">
-<p class="kicker"><span class="dot"></span><span>Version 1.3.0 is out &middot; faster big fights, difficulty selector, QUIT in the menus</span></p>
+<p class="kicker"><span class="dot"></span><span>Version 2.0.0 is out &middot; weapon and freeze fixes, simpler install, optional remastered effects</span></p>
 <h1 class="title">Ratchet &amp; Clank: Tools of Destruction <span>native PC port</span></h1>
 <img class="banner" src="assets/banner.png" width="2560" height="584" alt="Ratchet &amp; Clank: Tools of Destruction Recompiled">
 <p class="pitch">Ratchet &amp; Clank's first PlayStation 3 adventure, <strong>native on PC</strong>. No emulator: the game's code recompiled for Windows, drawn with Direct3D 12.</p>
@@ -59,8 +59,18 @@
 <div class="panel card"><h3>Up to 4K, MSAA, 60 fps target</h3><p>Direct3D 12 rendering, multisample anti-aliasing and a 60 fps target. Press F1 in game for the settings page.</p></div>
 </div></section>
 
-<section id="new"><h2>What's new in 1.3.0</h2>
+<section id="new"><h2>What's new in 2.0.0</h2>
 <div class="panel">
+<ul class="fx">
+<li>Fixed: weapons that sometimes did no damage, and a freeze where the game waited forever for an animation.</li>
+<li>No more <code>.bat</code> files to start: <code>tod.exe</code> installs the game the first time, then plays it.</li>
+<li>A page of remastered effects, all optional and off by default: water, fire, sparks, metal, sky, snow, floor reflections, light shafts and more.</li>
+<li>FSR 1 and FSR 2 upscaling.</li>
+<li>Free camera and photo mode, boss fights to replay, enemy waves, Mr. Zurkon as a weapon.</li>
+<li>Most settings apply at once, without a restart.</li>
+<li>A second executable for processors without AVX2, picked automatically. Not tested on a real old processor.</li>
+</ul>
+<h3 style="margin-top:22px">From 1.3.0</h3>
 <ul class="fx">
 <li>Seven renderer speed-ups for big fights, on by default. The heaviest fights can still drop below 60 fps.</li>
 <li>A difficulty selector: story, easy, medium (default), hard or extreme, at any time. The original dynamic difficulty climbed to the hardest level too fast.</li>
@@ -95,21 +105,11 @@
 <p style="margin-top:18px"><a class="btn alt" href="https://github.com/Re-TeRo17/ratchet-tod-recomp/blob/main/CHANGELOG.md">Full changelog</a></p>
 </div></section>
 
-<section id="roadmap"><h2>Coming soon</h2>
-<div class="grid">
-<div class="panel card soon"><span class="tag">Planned</span><h3>DLSS and FSR</h3><p>Upscaling, so 4K and high frame rates fit on more graphics cards.</p></div>
-<div class="panel card soon"><span class="tag">Planned</span><h3>Ray tracing</h3><p>Ray-traced lighting effects on top of the original look, as an option.</p></div>
-<div class="panel card soon"><span class="tag">In progress</span><h3>Visual fixes</h3><p>The remaining glitches from the known issues list, starting with the Clank flicker at Kreeli Comet.</p></div>
-<div class="panel card soon"><span class="tag">Planned</span><h3>Simpler installer</h3><p>Install and update with one program, without the <code>.bat</code> files.</p></div>
-</div>
-<p class="note">Plans, not promises: there are no dates. Follow <a href="https://x.com/Re_TeRo17">@Re_TeRo17</a> or the <a href="https://discord.gg/S4jd7643mg">Discord</a> for news.</p>
-</section>
-
 <section id="install"><h2>Install in 3 steps</h2>
 <ol class="steps">
 <li class="panel"><h3>Download and unzip</h3><p>Get the latest release from GitHub and unzip it anywhere.</p></li>
-<li class="panel"><h3>Run Install.bat</h3><p>Point it to your decrypted disc image (<code>.iso</code> or folder), BCES00052 v1.00.</p></li>
-<li class="panel"><h3>Run Play.bat</h3><p>Start the game.</p></li>
+<li class="panel"><h3>Run tod.exe</h3><p>The first time it asks for your decrypted disc image (<code>.iso</code> or folder), BCES00052 v1.00.</p></li>
+<li class="panel"><h3>Play</h3><p>From then on <code>tod.exe</code> starts the game.</p></li>
 </ol>
 <div class="grid" style="margin-top:20px">
 <div class="panel card"><h3>Updating</h3><p>Download the new release and run <code>Update.bat</code>.</p></div>
@@ -121,7 +121,7 @@
 <section id="requirements"><h2>Requirements</h2>
 <div class="panel"><ul class="fx" style="margin:0">
 <li>Windows 10/11, 64-bit</li>
-<li>CPU with AVX2, FMA and BMI2 (Intel 4th gen or newer, any Ryzen). A fast 6+ core CPU matters most.</li>
+<li>CPU with AVX2, FMA and BMI2 recommended (Intel 4th gen or newer, any Ryzen); SSE4.2 is the minimum. A fast 6+ core CPU matters most.</li>
 <li>Direct3D 12 capable GPU</li>
 <li>16 GB RAM</li>
 <li>About 24 GB of free disk space</li>
@@ -129,7 +129,7 @@
 
 <section id="faq"><h2>FAQ</h2>
 <div class="panel">
-<details><summary>Which copy of the game do I need?</summary><p>The European disc, BCES00052 v1.00, as a decrypted <code>.iso</code> or folder. Other regions are not supported yet.</p></details>
+<details><summary>Which copy of the game do I need?</summary><p>The European disc, BCES00052 v1.00, as a decrypted <code>.iso</code> or folder. Other regions are not supported.</p></details>
 <details><summary>Is anything of the game included?</summary><p>No. Nothing of the game is included; you need your own copy.</p></details>
 <details><summary>Does it run on Linux / Steam Deck?</summary><p>The Windows build runs through Proton. See the <a href="https://github.com/Re-TeRo17/ratchet-tod-recomp#steam-deck--steamos-proton-community-guide">community guide</a>.</p></details>
 <details><summary>Why does the CPU matter so much?</summary><p>The game's SPU code runs on your CPU cores, so the heaviest scenes are CPU-limited.</p></details>
@@ -153,7 +153,7 @@
 </main>
 
 <footer><div class="wrap">
-<nav class="fnav" aria-label="Footer"><a href="#top">Home</a><a href="#about">About</a><a href="#new">What's new</a><a href="#roadmap">Roadmap</a><a href="#install">Install</a><a href="#requirements">Requirements</a><a href="#faq">FAQ</a><a href="#support">Support</a><a href="#community">Community</a></nav>
+<nav class="fnav" aria-label="Footer"><a href="#top">Home</a><a href="#about">About</a><a href="#new">What's new</a><a href="#install">Install</a><a href="#requirements">Requirements</a><a href="#faq">FAQ</a><a href="#support">Support</a><a href="#community">Community</a></nav>
 <div class="fsoc"><a href="https://github.com/Re-TeRo17/ratchet-tod-recomp">GitHub</a><a href="https://github.com/Re-TeRo17/ratchet-tod-recomp/releases/latest">Download</a><a href="https://discord.gg/S4jd7643mg">Discord</a><a href="https://x.com/Re_TeRo17">X @Re_TeRo17</a><a href="https://buymeacoffee.com/tero17">Buy me a coffee</a></div>
 <p>Fan project. Not affiliated with Sony Interactive Entertainment or Insomniac Games. Ratchet &amp; Clank is a trademark of its owners. Nothing of the game is included; you need your own copy.</p>
 <p>Credits: ps3recomp by sp00nznet, dod3-recomp by soyjxck, RACiT by HighDrexler.</p>
